@@ -1,0 +1,893 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>微信公众号文章还原方案 v2.1</title>
+<style>
+:root{
+  --ink:#1a1a1a; --ink2:#444; --muted:#8c8c8c; --line:#e8e8e8; --soft:#fafafa;
+  --accent:#0dc161; --accent-soft:#ecfaf2; --code-bg:#f5f5f6;
+  --deny:#d93a3a; --deny-soft:#fdf2f2; --warn:#b26a00; --warn-soft:#fff8ec;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0; background:#fff; color:var(--ink);
+  font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  font-size:15px; line-height:1.78; -webkit-font-smoothing:antialiased;
+}
+.wrap{max-width:1120px;margin:0 auto;padding:0 28px}
+.layout{display:grid;grid-template-columns:206px minmax(0,1fr);gap:56px;align-items:start}
+article{max-width:760px;padding-bottom:96px}
+
+/* ---------- 封面 ---------- */
+header.cover{border-bottom:1px solid var(--line);padding:56px 0 30px;margin-bottom:40px}
+.kicker{font-size:12px;letter-spacing:.12em;color:var(--accent);font-weight:600;text-transform:uppercase}
+h1{font-size:31px;line-height:1.32;font-weight:700;margin:12px 0 14px;letter-spacing:-.01em}
+.lede{font-size:15px;color:var(--ink2);max-width:640px;margin:0}
+.meta{display:flex;flex-wrap:wrap;gap:8px 26px;margin-top:24px;font-size:12.5px;color:var(--muted)}
+.meta b{color:var(--ink2);font-weight:500}
+
+/* ---------- 导航 ---------- */
+nav{position:sticky;top:32px;font-size:13px;padding-top:56px}
+nav .navtitle{font-size:11px;letter-spacing:.14em;color:var(--muted);margin-bottom:12px}
+nav a{display:block;color:var(--ink2);text-decoration:none;padding:5px 0 5px 10px;
+  border-left:2px solid var(--line);line-height:1.4}
+nav a:hover{color:var(--ink);border-left-color:var(--accent)}
+nav a.sub{padding-left:22px;font-size:12.5px;color:var(--muted)}
+
+/* ---------- 正文 ---------- */
+h2{font-size:21px;font-weight:700;margin:56px 0 16px;padding-top:8px;letter-spacing:-.01em}
+h2 .no{color:var(--accent);font-variant-numeric:tabular-nums;margin-right:10px}
+h3{font-size:15.5px;font-weight:600;margin:30px 0 10px}
+h4{font-size:14px;font-weight:600;margin:20px 0 8px;color:var(--ink2)}
+p{margin:0 0 14px}
+ul,ol{margin:0 0 16px;padding-left:22px}
+li{margin:6px 0}
+li>ul,li>ol{margin:6px 0}
+code{font-family:var(--mono);font-size:.88em;background:var(--code-bg);
+  padding:1px 5px;border-radius:4px;color:#2b2b2b}
+pre{font-family:var(--mono);font-size:12.5px;line-height:1.65;background:#1e2126;color:#e6edf3;
+  padding:16px 18px;border-radius:8px;overflow:auto;margin:0 0 18px}
+pre .c{color:#8b949e}
+strong{font-weight:600}
+
+/* ---------- 表格 ---------- */
+table{width:100%;border-collapse:collapse;margin:0 0 18px;font-size:13.5px;line-height:1.6}
+th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{background:var(--soft);font-weight:600;font-size:12.5px;color:var(--ink2);white-space:nowrap}
+tbody tr:hover{background:#fcfcfc}
+td code{white-space:nowrap}
+.tbl-note{font-size:12.5px;color:var(--muted);margin:-10px 0 20px}
+table.log td:nth-child(1),table.log td:nth-child(2){white-space:nowrap}
+table.k1 td:nth-child(1){white-space:nowrap}
+table.k3 td:nth-child(3){white-space:nowrap}
+/* 能力矩阵记号 */
+td.y{color:#0a8a45;font-weight:600;white-space:nowrap}
+td.n{color:#b83030;white-space:nowrap}
+td.p{color:#b26a00;white-space:nowrap}
+
+/* ---------- 块 ---------- */
+.callout{border-left:3px solid var(--accent);background:var(--accent-soft);
+  padding:13px 16px;border-radius:0 6px 6px 0;font-size:13.5px;margin:0 0 20px}
+.callout.deny{border-left-color:var(--deny);background:var(--deny-soft)}
+.callout.warn{border-left-color:var(--warn);background:var(--warn-soft)}
+.callout p:last-child{margin-bottom:0}
+.callout .h{font-weight:600;display:block;margin-bottom:4px}
+
+.chip{display:inline-block;font-size:11.5px;line-height:18px;padding:0 6px;border-radius:4px;
+  font-weight:600;vertical-align:1px;white-space:nowrap}
+.chip.must{background:#e9f7ef;color:#0a8a45}
+.chip.no{background:#fdecec;color:#b83030}
+.chip.opt{background:#eef2f8;color:#3b5c8a}
+
+/* ---------- 流程条 ---------- */
+.flow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 22px;font-size:12.5px}
+.flow span{background:var(--soft);border:1px solid var(--line);border-radius:5px;padding:4px 9px;color:var(--ink2)}
+.flow i{color:#c8c8c8;font-style:normal}
+.flow .lbl{background:none;border:none;color:var(--muted);padding:0 2px 0 0}
+
+/* ---------- 排版示意 ---------- */
+.spec{border:1px solid var(--line);border-radius:10px;padding:18px 18px 8px;margin:0 0 20px;background:#fff}
+.spec svg{width:100%;height:auto;display:block}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:12px;color:var(--muted);margin-top:6px}
+.legend i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px;vertical-align:1px}
+
+/* ---------- 页脚 ---------- */
+footer{border-top:1px solid var(--line);padding:22px 0 60px;font-size:12.5px;color:var(--muted)}
+
+@media (max-width:920px){
+  .layout{grid-template-columns:1fr;gap:0}
+  nav{position:static;padding:24px 0 0;border-bottom:1px solid var(--line);padding-bottom:16px}
+  nav a{display:inline-block;border-left:none;padding:4px 10px 4px 0}
+  nav a.sub{display:none}
+  h1{font-size:26px}
+}
+@media print{
+  nav{display:none}
+  .layout{grid-template-columns:1fr}
+  body{font-size:11pt}
+  h2{page-break-after:avoid}
+  table,pre,.callout{page-break-inside:avoid}
+  pre{background:#f5f5f6;color:#222;border:1px solid var(--line)}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="cover">
+  <div class="kicker">Solution Spec</div>
+  <h1>微信公众号文章还原方案</h1>
+  <p class="lede">把一篇公众号文章完整搬到本地：标题、署名栏、正文、正文图、文末，以及评论区。标准输入只有两件 —— <strong>链接</strong>（正文唯一保真源）与<strong>长截图</strong>（评论区唯一结构源）；PDF 只是链接失效时的备用件，不进常规流程。评论区结构只能从截图取，按微信客户端实测版式重排。本文件是执行规格：输入契约、还原范围、排版数值、自适应几何、清理规则与验收阈值，可直接照单执行。</p>
+  <div class="meta">
+    <span><b>版本</b> v2.1</span>
+    <span><b>日期</b> 2026-12-08</span>
+    <span><b>适用范围</b> 单篇公众号文章·离线归档（正文 + 评论区）</span>
+    <span><b>版心</b> 677 px / 截图基准 1284 px</span>
+    <span><b>产出</b> JSON + HTML + assets</span>
+  </div>
+</header>
+
+<div class="layout">
+<nav>
+  <div class="navtitle">目录</div>
+  <a href="#s1">1 范围与交付物</a>
+  <a href="#s2">2 输入与能力边界</a>
+  <a href="#s3">3 总体流程</a>
+  <a href="#s4">4 文章头</a>
+  <a href="#s5">5 正文还原</a>
+  <a href="#s6">6 正文图片</a>
+  <a href="#s7">7 正文排版</a>
+  <a href="#s8">8 评论区还原</a>
+  <a href="#s9">9 数据模型</a>
+  <a href="#s10">10 两遍验证</a>
+  <a href="#s11">11 目录与命名</a>
+  <a href="#s12">12 每日 SOP</a>
+  <a href="#s13">13 边界与降级</a>
+  <a href="#s14">14 变更记录</a>
+  <a href="#a1" class="sub">附录 A 正则与词表</a>
+  <a href="#a2" class="sub">附录 B 清理符号表</a>
+  <a href="#a3" class="sub">附录 C 容器与字段</a>
+</nav>
+
+<article>
+
+<h2 id="s1"><span class="no">1</span>范围与交付物</h2>
+
+<p>还原对象是一整篇文章，不是单独一段评论。文章由六个区块构成，每块的可靠来源不同，必须分开取、分开验。</p>
+
+<h3>1.1 还原对象</h3>
+<table>
+  <thead><tr><th>区块</th><th>包含</th><th>首选来源</th></tr></thead>
+  <tbody>
+    <tr><td>标题</td><td>正文标题，可能多行、含表情或符号</td><td>链接 <code>og:title</code> &gt; 截图顶部 &gt; PDF 首页（备用）</td></tr>
+    <tr><td>署名栏</td><td>公众号名、作者、发布时间、IP 属地</td><td>链接页面字段 &gt; 截图</td></tr>
+    <tr><td>正文</td><td>段落、小标题、加粗、颜色、引用、列表、表格、链接</td><td>链接 <code>js_content</code> 原始 HTML</td></tr>
+    <tr><td>正文图</td><td>插图、GIF、二维码、长图</td><td>链接原图 &gt; PDF 位图 &gt; 截图（仅无链接时）</td></tr>
+    <tr><td>文末</td><td>原文链接、转载声明、赞赏引导</td><td>链接；无链接时取截图末段</td></tr>
+    <tr><td>评论区</td><td>主评、作者/读者回复、作者标、点赞</td><td>截图（唯一）；PDF 仅补文字与顺序</td></tr>
+  </tbody>
+</table>
+
+<h3>1.2 适用</h3>
+<ul>
+  <li>单篇公众号文章，公开可访问：标准给法是<strong>一条链接 + 一张评论区完整长截图</strong>；PDF 仅为补充，非必需。</li>
+  <li>评论区为微信标准形态：主评列表 + 回复，带圆形头像，单张连续长图。</li>
+  <li>输出为本地静态文件，双击可看，不依赖网络与登录态。</li>
+</ul>
+
+<h3>1.3 不适用</h3>
+<ul>
+  <li>付费文章、已删除文章、需登录的私密文章 —— 无正文可还原。</li>
+  <li>折叠评论（"展开更多"）未完全展开 —— 必须重截，不做修补。</li>
+  <li>多张截图拼接的评论区长图 —— 头像列会断裂，锚点不连续，一律拒绝。</li>
+  <li>绕过登录读取评论接口 —— 需要客户端票据，属越界，不做。</li>
+  <li>还原阅读量、在看数、赞赏金额、图内文字 —— 前三个属服务端数据，后一个不属"文章还原"，需单独立项。</li>
+</ul>
+
+<h3>1.4 交付物</h3>
+<table>
+  <thead><tr><th>文件</th><th>内容</th><th>必需</th></tr></thead>
+  <tbody>
+    <tr><td><code>YYYY-MM-DD_标题.html</code></td><td>整篇：标题 + 署名栏 + 正文 + 正文图 + 文末 + 评论区 + 翻页</td><td><span class="chip must">必需</span></td></tr>
+    <tr><td><code>data/YYYY-MM-DD_标题.json</code></td><td>元信息、正文统计、评论结构化数据、几何校准值、issues</td><td><span class="chip must">必需</span></td></tr>
+    <tr><td><code>assets/日期-hash/</code></td><td>正文图与头像，扁平存放，文件名带内容 hash</td><td><span class="chip must">必需</span></td></tr>
+    <tr><td><code>articles.json</code> + <code>index.html</code></td><td>全站索引与翻页，由脚本重建</td><td><span class="chip must">必需</span></td></tr>
+  </tbody>
+</table>
+<p class="tbl-note">不单独产出「只含评论区」的核对页，核对直接在整页 HTML 上做。验证结果打在终端，通过即弃；只有不通过时才把输出附在对话里，不落盘归档。</p>
+
+<h2 id="s2"><span class="no">2</span>输入与能力边界</h2>
+
+<p>标准输入只有两件：<strong>链接</strong>与<strong>长截图</strong>。链接负责正文的全部保真信息（含行内样式）；截图负责评论区，因为链接页根本不返回评论正文。PDF 不在常规流程里 —— 只有链接失效、或文字需逐字校准时才登场，属备用件，不是第二个并列主体源。</p>
+
+<div class="callout">
+  <span class="h">默认输入包</span>
+  <p><strong>① 链接</strong>（必给）：正文、署名栏、正文图、文末。<strong>② 长截图</strong>（必给）：评论区结构、头像、点赞、相对时间。<strong>③ PDF</strong>（可选，默认不要）：只在 2.3 列出的三种情况启用。</p>
+  <p>给齐 ①② 即达 A 级，有没有 PDF <strong>既不改变等级，也不改变流程</strong>。反过来：缺 ② 则评论区直接放弃（截图不可替代），缺 ① 才轮到 PDF 顶替正文。</p>
+</div>
+
+<h3>2.1 链接 <span class="chip must">必给 · 正文唯一保真源</span></h3>
+<table class="k1">
+  <thead><tr><th>项目</th><th>要求 / 说明</th><th>失败处置</th></tr></thead>
+  <tbody>
+    <tr><td>可取</td><td><code>id="js_content"</code> 内的原始 HTML（含微信自己的行内样式）、<code>og:title</code>、<code>nick_name</code>、<code>author</code>、<code>create_time</code>、<code>js_ip_wording</code>、<code>biz</code> / <code>mid</code> / <code>idx</code> / <code>comment_id</code></td><td>—</td></tr>
+    <tr><td>不可取</td><td>评论区正文（接口要客户端票据）、阅读量、在看、赞赏</td><td>评论区改走截图</td></tr>
+    <tr><td>风控</td><td>页面返回 <code>隐私设置</code> / <code>验证</code> / <code>cooldown</code> 空壳</td><td>不重试、不绕行；走 5.2 备用路径（有 PDF 用 PDF，无则 OCR），记 <code>link_blocked</code></td></tr>
+    <tr><td>UA</td><td>桌面 UA 取页；图片下载带 <code>Referer: https://mp.weixin.qq.com/</code></td><td>图片 403 时降级为保留远程地址</td></tr>
+  </tbody>
+</table>
+
+<h3>2.2 截图 <span class="chip must">必给 · 评论区唯一结构源</span></h3>
+<table class="k1">
+  <thead><tr><th>项目</th><th>要求</th><th>不满足时</th></tr></thead>
+  <tbody>
+    <tr><td>宽度</td><td>≥ 1080 px，推荐 3x（约 1284 px）</td><td>低于 1080 时 OCR 行断裂率上升，须人工复核全部条目</td></tr>
+    <tr><td>形式</td><td>单张连续长图，评论区完整</td><td>分段截图直接拒绝</td></tr>
+    <tr><td>完整性</td><td>顶部含"留言"标题，底部含收束线或最后一条评论底部</td><td>缺收束线时按锚点数与页面标注总数核对</td></tr>
+    <tr><td>缩放</td><td>全图同一倍率，无拼接缝</td><td>拒绝</td></tr>
+    <tr><td>内容</td><td>头像清晰、昵称未被横向裁切</td><td>昵称右侧被裁时按可见部分保留并标 <code>truncated</code></td></tr>
+  </tbody>
+</table>
+<p class="tbl-note">登记项：文件名、实际宽度、<code>sha256</code>、抓取时刻。<code>sha256</code> 用于证明归档对应哪一张原图，后续重跑可复现。截图既是评论区的结构依据，也是"点赞数、相对时间"的唯一现场记录 —— 这两个值会变，必须记下抓取时刻。</p>
+
+<h3>2.3 PDF <span class="chip opt">备用 · 默认不要</span></h3>
+<ul>
+  <li><strong>默认不用</strong>：有链接时 PDF 不提供任何新增信息 —— 颜色、加粗、图片原图、署名栏字段全在链接里，PDF 只剩字体与位置，反而更少。</li>
+  <li><strong>只有三种情况才启用</strong>：① 链接被风控、已删除或改版，取不到 <code>js_content</code>，正文须从外部重建；② 链接页文字与截图明显不符（作者改过稿），需要第三份独立文本判断哪版是当前版；③ 正文含关键数字、人名、代码，OCR 把握不足，借文字层逐字校对。</li>
+  <li><strong>能供</strong>：正文文字层（逐字准确，天然去表情）、字号（由内容流 <code>Tf</code> 反推）、图片位图、评论区文字与顺序、条目总数。</li>
+  <li><strong>不能供</strong>：颜色、加粗等行内样式、头像（导出默认不带）、可靠的页内坐标顺序（坐标翻转，跨页拼接易错）。</li>
+  <li><strong>索取方式</strong>：按需说明用途与范围，如「链接打不开，请把这篇导出 PDF 给我，含评论区」；不在每篇开工时索要，也不把「有没有 PDF」当成能否开工的前置条件。</li>
+</ul>
+
+<h3>2.4 能力矩阵</h3>
+<table>
+  <thead><tr><th>输入</th><th>标题</th><th>署名栏</th><th>正文文字</th><th>正文样式</th><th>正文图</th><th>评论区</th></tr></thead>
+  <tbody>
+    <tr><td>链接</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓ 逐字</td><td class="y">✓ 原始行内</td><td class="y">✓ 原图</td><td class="n">✗</td></tr>
+    <tr><td>截图</td><td class="y">✓</td><td class="y">✓</td><td class="p">△ OCR，需校对</td><td class="n">✗ 需推断</td><td class="p">△ 屏幕分辨率</td><td class="y">✓ 含头像</td></tr>
+    <tr><td>PDF <span class="chip opt">备用</span></td><td class="y">✓</td><td class="p">△ 时间/IP 常缺</td><td class="y">✓ 逐字</td><td class="p">△ 只剩字号</td><td class="p">△ 位图</td><td class="p">△ 无头像无层级</td></tr>
+  </tbody>
+</table>
+
+<p class="tbl-note">前两行是常态，第三行是应急。PDF 列的每一项都只能作旁证 —— 它不能单独决定颜色、头像或条目归属，只能补文字与顺序。</p>
+
+<h3>2.5 归档等级</h3>
+<table>
+  <thead><tr><th>输入组合</th><th>正文来源</th><th>评论来源</th><th>等级</th><th>缺什么</th></tr></thead>
+  <tbody>
+    <tr><td>链接 + 截图</td><td>链接原始 HTML</td><td>截图</td><td><strong>A</strong> 完整</td><td>阅读量/在看/赞赏</td></tr>
+    <tr><td>截图 + PDF（链接不可用）</td><td>PDF 文字层 + 统一模板</td><td>截图</td><td><strong>B</strong></td><td>原始行内样式、原图分辨率</td></tr>
+    <tr><td>仅截图</td><td>截图 OCR 重建</td><td>截图</td><td><strong>B−</strong></td><td>同上，且正文有 OCR 误差</td></tr>
+    <tr><td>仅 PDF</td><td>PDF 文字层</td><td>PDF 文字</td><td><strong>C</strong></td><td>头像、回复层级、样式</td></tr>
+    <tr><td>仅链接</td><td>链接原始 HTML</td><td>—</td><td><strong>D</strong></td><td>整个评论区</td></tr>
+  </tbody>
+</table>
+<p class="tbl-note">等级写进 <code>source.grade</code>，并在验收行末尾标出。等级不是评价，是「这次哪些字段不可信」的声明。只有第一行是常态；B 及以下全部由「链接不可用」触发，属意外分支，不是可选风格。</p>
+
+<h2 id="s3"><span class="no">3</span>总体流程</h2>
+
+<p>两条链各自独立跑，最后合流成一篇 HTML。<strong>正文链不依赖评论链</strong>，评论链失败不影响正文归档。标准输入（链接 + 截图）下两条链按图跑完即可，PDF 不进入流程；只有 A1 取页失败才插入 5.2 备用路径，此时 B 链照旧按截图跑，不受影响。</p>
+
+<h4>链路 A · 正文</h4>
+<div class="flow">
+  <span class="lbl">A1</span><span>取页</span><i>→</i><span>A2</span><span>解析元信息</span><i>→</i>
+  <span>A3</span><span>配平取 js_content</span><i>→</i><span>A4</span><span>清洗</span><i>→</i>
+  <span>A5</span><span>图片落地</span><i>→</i><span>A6</span><span>正文 HTML</span>
+</div>
+
+<h4>链路 B · 评论区</h4>
+<div class="flow">
+  <span class="lbl">B1</span><span>登记 + 自校准</span><i>→</i><span>B2</span><span>行级 OCR</span><i>→</i>
+  <span>B3</span><span>视觉行合并</span><i>→</i><span>B4</span><span>头像锚点</span><i>→</i>
+  <span>B5</span><span>分层切分</span><i>→</i><span>B6</span><span>字段拆分</span><i>→</i>
+  <span>B7</span><span>清理</span><i>→</i><span>B8</span><span>评论 HTML</span>
+</div>
+
+<table>
+  <thead><tr><th>步骤</th><th>做什么</th><th>关键规则 / 参数</th><th>输出</th></tr></thead>
+  <tbody>
+    <tr><td><strong>A1</strong></td><td>按链接取页，识别风控页</td><td>桌面 UA；命中 <code>隐私设置</code>/<code>验证</code>/<code>cooldown</code> 立即换链路</td><td>原始 HTML</td></tr>
+    <tr><td><strong>A2</strong></td><td>取标题、公众号、作者、时间、IP、评论参数</td><td>正则见附录 C；缺字段留空，不猜</td><td><code>meta</code></td></tr>
+    <tr><td><strong>A3</strong></td><td>切出 <code>js_content</code> 内部 HTML</td><td>从容器起点做 <code>div</code> 深度配平，而非正则找闭合</td><td><code>body</code> 原文</td></tr>
+    <tr><td><strong>A4</strong></td><td>去 script/style/注释/<code>data-*</code>、去隐藏样式</td><td>保留全部 <code>style=""</code> 行内样式，这是保真关键</td><td>干净骨架</td></tr>
+    <tr><td><strong>A5</strong></td><td>图片取址下载、替换为本地路径</td><td>见第 6 节</td><td><code>assets/</code></td></tr>
+    <tr><td><strong>A6</strong></td><td>套模板出正文段</td><td>见第 7 节；不自造排版</td><td>正文 HTML</td></tr>
+    <tr><td><strong>B1</strong></td><td>登记原图指纹，做几何自校准与门禁</td><td>见 8.2；不通过则停在此步</td><td><code>geom</code></td></tr>
+    <tr><td><strong>B2</strong></td><td>只识别评论区，取每行文字 + 包围盒 + 字符坐标</td><td>Vision accurate；zh-Hans/en-US；关闭语言纠正；分段 2400 px、重叠 160 px</td><td><code>lines[]</code></td></tr>
+    <tr><td><strong>B3</strong></td><td>同一视觉行的多框合一</td><td>纵向 &lt; <code>0.40h</code> 聚簇；起点 <code>|Δx| &lt; 0.32h</code> 才判重复</td><td><code>rows[]</code></td></tr>
+    <tr><td><strong>B4</strong></td><td>检出每个主评头像的纵坐标，作条目分隔</td><td>扫描列取自校准 <code>[aL,aR]</code>；σ&gt;1.5 为实心块；块高 ≥ <code>0.70h</code>；末块 y &gt; 0.99H 丢弃</td><td><code>anchors[]</code></td></tr>
+    <tr><td><strong>B5</strong></td><td>按锚点区间取行，按行起点 x 分层</td><td>见 8.2.2；区间 <code>[y₀−0.16h, y₁−0.16h)</code></td><td><code>items[]</code> 骨架</td></tr>
+    <tr><td><strong>B6</strong></td><td>昵称 / 地区 / 时间 / 点赞拆分</td><td>先剥时间，再从尾部剥地区，余下为昵称；点赞取点赞区同高数字</td><td>完整 <code>items[]</code></td></tr>
+    <tr><td><strong>B7</strong></td><td>删表情、删徽章残字、修被认成汉字的符号</td><td>见 8.4 与附录 B；汉字级误识别逐条定位，禁全局替换</td><td>干净文本</td></tr>
+    <tr><td><strong>B8</strong></td><td>套评论模板出评论段</td><td>见 8.3</td><td>评论 HTML</td></tr>
+  </tbody>
+</table>
+
+<div class="callout">
+  <span class="h">流程铁律</span>
+  <p>正文以<strong>原页 HTML</strong>为准，只做清除、不改写；评论以<strong>头像纵坐标</strong>切分，不按语义猜归属。两处都不允许"看起来应该这样"的自由发挥 —— 一旦开始猜，就没法用验证兜住。</p>
+</div>
+
+<h2 id="s4"><span class="no">4</span>文章头</h2>
+
+<h3>4.1 标题</h3>
+<ul>
+  <li>取 <code>og:title</code>，回退 <code>var msg_title</code>，再回退截图顶部，最后才是 PDF 首页最大字号行（备用）。</li>
+  <li><strong>原样保留</strong>：不改标点、不补书名号、不替换波浪号（<code>~</code> 与 <code>〜</code> 不通用）。标题里的 emoji 属原文，<strong>保留</strong>（与评论区"全弃"策略不同）。</li>
+  <li>标题只影响文件名时做长度与非法字符处理，<strong>不影响页面显示</strong>。</li>
+  <li>标题为图片（少见）：按截图裁图存 <code>assets/</code>，正文位置放该图，<code>meta.title</code> 用页面 <code>og:title</code>，两者不一致时以 <code>og:title</code> 为准并登记。</li>
+</ul>
+
+<h3>4.2 署名栏</h3>
+<table class="k1">
+  <thead><tr><th>字段</th><th>来源</th><th>渲染</th><th>缺失时</th></tr></thead>
+  <tbody>
+    <tr><td>公众号名</td><td><code>nick_name</code> / <code>js_name</code></td><td>可点，<code>#576B95</code></td><td>整块省略</td></tr>
+    <tr><td>作者</td><td><code>meta[name=author]</code></td><td><code>#8C8C8C</code></td><td>省略，不留空行</td></tr>
+    <tr><td>发布时间</td><td><code>create_time</code> / <code>create_timestamp</code></td><td><code>YYYY-MM-DD HH:MM</code>，<code>#8C8C8C</code></td><td>用文件名日期，并标 <code>time_estimated</code></td></tr>
+    <tr><td>IP 属地</td><td><code>js_ip_wording</code></td><td>跟在时间后，<code>#8C8C8C</code></td><td>省略；<strong>不得</strong>用评论里的地区猜</td></tr>
+    <tr><td>原创标</td><td>页面无独立字段</td><td>不渲染</td><td>—</td></tr>
+  </tbody>
+</table>
+
+<h3>4.3 明确不做的字段</h3>
+<p>阅读量、在看、赞赏人数、留言总数（页面标注）属服务端数据，链接页不给、PDF 不存。<strong>记 <code>null</code></strong>，验收行注明"未采集"，不得用第三方工具估算，也不得留空占位框。</p>
+
+<h2 id="s5"><span class="no">5</span>正文还原</h2>
+
+<h3>5.1 首选路径：链接原始 HTML</h3>
+<p>微信正文的排版几乎全靠行内 <code>style</code>（字号、颜色、加粗、行高、图片宽度、段间距都用空 <code>section</code> 撑开）。因此正确做法是<strong>整段搬过来</strong>，只做清除：</p>
+<ol>
+  <li>从 <code>id="js_content"</code> 起做 <code>div</code> 深度配平，取到真正闭合处（正则找 <code>&lt;/div&gt;</code> 会提前截断）。</li>
+  <li>删 <code>&lt;script&gt;</code>、<code>&lt;style&gt;</code>、HTML 注释、<code>data-*</code> 属性、隐藏样式 <code>visibility:hidden;opacity:0</code>。</li>
+  <li><strong>保留</strong>所有 <code>style=""</code>、<code>class</code>、<code>section</code> / <code>span</code> 层级、空段落 —— 它们是版式本身。</li>
+  <li>图片按第 6 节替换为本地路径；不支持的嵌入按 5.5 删除。</li>
+</ol>
+<div class="callout warn">
+  <span class="h">最容易犯的错</span>
+  <p>把正文"重排"成干净的 <code>&lt;p&gt;</code> 段落。一旦重排，字号、颜色、段间距全部丢失，还原度从 100% 掉到 60%，且无法用验证发现（因为文本没变）。<strong>正文只准删，不准改结构。</strong></p>
+</div>
+
+<h3>5.2 备用路径 · 链接不可用</h3>
+<p>只有走到这里才用得上 PDF，顺序是 <strong>PDF → 截图 OCR</strong>：PDF 有文字层，逐字准确；OCR 必然带错。两份都没有就停下，不凭记忆补正文。</p>
+<table class="k1">
+  <thead><tr><th>来源</th><th>做法</th><th>代价</th></tr></thead>
+  <tbody>
+    <tr><td>PDF 文字层</td><td>按内容流顺序取文字块，按字号分「标题 / 小标题 / 正文」，段落用行距断档合并</td><td>无颜色无加粗；图片需从 PDF 抽位图</td></tr>
+    <tr><td>截图 OCR</td><td>行级识别 + 视觉行合并，段落按行距与左边界归并</td><td>有 OCR 误差；样式只能按模板给默认值</td></tr>
+  </tbody>
+</table>
+<p>两条路径都套统一模板（第 7 节），并在 <code>issues</code> 记 <code>style_loss: true</code> 与 <code>link_unavailable</code>。等级降为 B / B−，验收时逐段人工过一遍首末段与含数字的句子，并在验收行注明正文源不是链接。</p>
+
+<h3>5.3 结构元素映射</h3>
+<table>
+  <thead><tr><th>微信元素</th><th>处理</th><th>注意</th></tr></thead>
+  <tbody>
+    <tr><td>段落 / 空段落</td><td>原样保留</td><td>空 <code>section&lt;br&gt;</code> 就是段间距，删了会挤成一坨</td></tr>
+    <tr><td>小标题</td><td>保留行内字号与加粗</td><td>不要升级成 <code>h2/h3</code>，会引入模板样式</td></tr>
+    <tr><td>加粗 / 斜体 / 下划线 / 颜色</td><td>保留 <code>style</code> 或 <code>&lt;strong&gt;/&lt;em&gt;</code></td><td>颜色值原样抄，不换成语义类</td></tr>
+    <tr><td>引用块</td><td>保留原结构</td><td>公众号引用多为自绘 <code>section</code> + 左边框，不是 <code>blockquote</code></td></tr>
+    <tr><td>列表</td><td>保留 <code>ul/ol</code> 或自绘序号</td><td>自绘序号不要改成 <code>&lt;ol&gt;</code></td></tr>
+    <tr><td>表格</td><td>保留 <code>table</code>，宽度 100%</td><td>空单元格常靠 <code>&amp;nbsp;</code> 撑开，别清理掉</td></tr>
+    <tr><td>分割线</td><td>保留</td><td>多为 <code>border-top</code> 的空 section</td></tr>
+    <tr><td>超链接</td><td>保留 <code>href</code> + <code>target="_blank"</code></td><td>被屏蔽的外链会显示成「网页链接」文字，原样保留</td></tr>
+    <tr><td>代码块</td><td>保留 <code>pre/code</code> 或等宽字体样式</td><td>公众号代码块多是截图，属于图片</td></tr>
+  </tbody>
+</table>
+
+<h3>5.4 微信特有块</h3>
+<table>
+  <thead><tr><th>块</th><th>处理</th><th>理由</th></tr></thead>
+  <tbody>
+    <tr><td>引导关注卡片（"点击上方蓝字"）</td><td>保留</td><td>属正文内容，删了会前后文断裂</td></tr>
+    <tr><td>往期推荐 / 历史文章列表</td><td>保留，链接改指向本地已归档页，未归档则保留原链</td><td>读者会点</td></tr>
+    <tr><td>二维码 / 赞赏码</td><td>当普通图片下载保留</td><td>—</td></tr>
+    <tr><td>转载声明 / 版权声明</td><td>保留</td><td>属正文尾部</td></tr>
+    <tr><td>话题标签（#xxx）</td><td>保留文字，去掉跳转</td><td>—</td></tr>
+  </tbody>
+</table>
+
+<h3>5.5 不还原的嵌入</h3>
+<table>
+  <thead><tr><th>类型</th><th>识别</th><th>处理</th></tr></thead>
+  <tbody>
+    <tr><td>小程序卡片</td><td><code>&lt;mp-miniprogram&gt;</code> / <code>mp-common-*</code></td><td>删除，<code>issues</code> 记 <code>embed:miniprogram</code></td></tr>
+    <tr><td>视频号 / 视频</td><td><code>&lt;mp-video&gt;</code>、<code>iframe</code>（含腾讯视频）</td><td>删除，记 <code>embed:video</code></td></tr>
+    <tr><td>投票 / 问卷</td><td><code>mp-vote</code>、<code>mp-*</code> 表单</td><td>删除，记 <code>embed:vote</code></td></tr>
+    <tr><td>音乐 / 直播 / 商品卡</td><td><code>mp-music</code>、<code>mp-live</code>、<code>mp-product</code></td><td>删除，记 <code>embed:other</code></td></tr>
+  </tbody>
+</table>
+<p class="tbl-note">统一策略：<strong>删除不留占位</strong>。留一个"此处有小程序"的空框，比删掉更糟 —— 读者会以为加载失败。所有删除必须逐条登记类型，验收时能看到"这篇少了几块、少的是什么"。</p>
+
+<h2 id="s6"><span class="no">6</span>正文图片</h2>
+
+<h3>6.1 取址</h3>
+<ol>
+  <li>真实地址在 <code>data-src</code>，<code>src</code> 常是 1×1 占位或 base64 —— <code>data-src</code> 优先。</li>
+  <li><code>//</code> 开头补 <code>https:</code>；<code>data:</code> 开头直接丢弃。</li>
+  <li>扩展名从 <code>wx_fmt=</code> 取（<code>png/jpeg/gif/webp</code>），<code>jpeg→jpg</code>。</li>
+  <li>请求带 <code>Referer: https://mp.weixin.qq.com/</code>，否则 <code>mmbiz.qpic.cn</code> 返回 403。</li>
+</ol>
+
+<h3>6.2 落盘</h3>
+<pre>assets/2026-12-07-a1b2c3/       <span class="c"># 日期 + 标题 md5 前 6 位，纯 ASCII</span>
+  ├─ img-9f3a1c2b7d.jpg         <span class="c"># 图片 URL 的 md5 前 10 位 + 原扩展名</span>
+  ├─ img-4e8d0f6a11.png
+  └─ av-m01.jpg                 <span class="c"># 评论头像，按条目序号命名</span></pre>
+<p class="tbl-note">文件名带内容 hash，同一图重复出现只下一次；重跑可跳过已存在且非空的文件。目录名不用中文，避免路径编码问题。已存在且大小 &gt; 0 视为下载成功。</p>
+
+<h3>6.3 三类例外</h3>
+<table>
+  <thead><tr><th>类型</th><th>处理</th></tr></thead>
+  <tbody>
+    <tr><td>GIF</td><td>保原格式，<strong>不转码、不压缩</strong>（转码会掉帧）</td></tr>
+    <tr><td>超长图（长截图、条漫）</td><td>不切、不缩，原尺寸落盘，页面上限宽 100%</td></tr>
+    <tr><td>图内文字</td><td>不 OCR，不转文字；<code>issues</code> 记 <code>text_in_image</code>，需要时单独立项</td></tr>
+  </tbody>
+</table>
+
+<h3>6.4 失败处置</h3>
+<ul>
+  <li>下载结果 &lt; 200 字节：判为占位图，删除并登记，页面上该图位置<strong>整块移除</strong>。</li>
+  <li>请求异常：保留远程 <code>src</code>（联网可看），<code>issues</code> 记 <code>img_remote</code>。</li>
+  <li>图片数量与 PDF / 截图不符：以链接页 <code>&lt;img&gt;</code> 计数为准，差额记 <code>img_missing</code>。</li>
+</ul>
+
+<h2 id="s7"><span class="no">7</span>正文排版</h2>
+
+<h3>7.1 版式数值</h3>
+<table>
+  <thead><tr><th>元素</th><th>数值</th><th>来源</th></tr></thead>
+  <tbody>
+    <tr><td>版心</td><td>最大宽 677，内边距 28 / 20 / 84（上/左右/下）</td><td>微信阅读页实测</td></tr>
+    <tr><td>页面底色</td><td><code>#F2F2F2</code>，文章区 <code>#FFF</code></td><td>同上</td></tr>
+    <tr><td>标题</td><td>22 / 1.4，<code>700</code>，<code>#1A1A1A</code>，下间距 16</td><td>同上</td></tr>
+    <tr><td>署名栏</td><td>15，<code>#8C8C8C</code>，公众号名 <code>#576B95</code>，下边框 1px <code>#EDEDED</code></td><td>同上</td></tr>
+    <tr><td>正文</td><td>17 / 1.75，字间距 <code>.034em</code>，<code>#3F3F3F</code></td><td>同上</td></tr>
+    <tr><td>正文段间距</td><td><strong>由原文空 section 提供</strong>，模板不加 <code>margin</code></td><td>避免双重间距</td></tr>
+    <tr><td>正文图</td><td><code>max-width:100%</code>，居中，圆角 4</td><td>同上</td></tr>
+    <tr><td>引用</td><td>左右 16/0，左框 3px <code>#D9D9D9</code>，底 <code>#FAFAFA</code>，字 <code>#666</code></td><td>同上</td></tr>
+    <tr><td>表格</td><td>100%，字号 15，边框 1px <code>#E5E5E5</code></td><td>同上</td></tr>
+    <tr><td>原文出处</td><td>13，<code>#8C8C8C</code>，上边框 1px</td><td>归档自加</td></tr>
+    <tr><td>翻页条</td><td>底部固定，按钮 15，圆角 8</td><td>归档自加</td></tr>
+  </tbody>
+</table>
+
+<h3>7.2 禁止项</h3>
+<div class="callout deny">
+  <p>① 不得重排正文（见 5.1）；② 不得统一图片宽度或加图注；③ 不得加首行缩进；④ 不得替换正文里的字体（作者常用非默认字体）；⑤ 不得注入"阅读原文""关注公众号"等原页没有的按钮；⑥ 不得把正文颜色统一成 <code>#3F3F3F</code> —— 该值只是容器默认，段落自带颜色时以段内为准。</p>
+</div>
+
+<h2 id="s8"><span class="no">8</span>评论区还原</h2>
+
+<p>全文最难的一块：正文是结构化 HTML，评论区只是一张图。没有 DOM、没有层级、没有字段分隔，只能靠像素位置还原结构。</p>
+
+<h3>8.1 三个难点</h3>
+<ol>
+  <li><strong>条目边界不可见</strong>：评论之间只有一条极浅的分割线（<code>#F7F7F7</code>），OCR 读不到。唯一可靠的分隔物是<strong>主评头像的左边缘与顶边</strong>。</li>
+  <li><strong>两层混排</strong>：主评与回复在同一列流里，靠左边界缩进区分（相差约一个头像位）。同一条评论内还有"回复 X："前缀，容易被当成正文一部分。</li>
+  <li><strong>行级 OCR 会串</strong>：昵称、地区、时间、点赞在同一视觉行，但识别框常被切碎或跨条合并，必须按坐标重组，不能按识别顺序拼接。</li>
+</ol>
+
+<h3>8.2 自适应几何</h3>
+<p>像素值一律<strong>不当常量</strong>。下表数值只是「1284 px 基准截图上的实测参考」，每次运行先按 8.2.3 从<strong>当次截图</strong>重新量一遍并覆盖，量不出来或量出来离谱就停下告警，不硬跑。</p>
+
+<h4>8.2.1 三级参数</h4>
+<table class="k1 k3">
+  <thead><tr><th>级别</th><th>内容</th><th>可变性</th><th>写在哪</th></tr></thead>
+  <tbody>
+    <tr><td>结构关系</td><td>头像在最左、正文在头像右侧、回复缩进一个头像位、点赞靠右、条目以头像顶为界</td><td>不变</td><td>代码逻辑</td></tr>
+    <tr><td>参考值</td><td>1284 基准上的实测像素</td><td>随版式</td><td>参考值表（唯一一处）</td></tr>
+    <tr><td>运行时</td><td>本次截图量出的行高 <code>h</code> 与各列基准</td><td>每篇</td><td><code>json → geom</code></td></tr>
+  </tbody>
+</table>
+<p class="tbl-note">真正参与计算的只有第三级。参考值只干两件事：给校准算法一个初猜，以及当校准结果离参考值太远时报警。</p>
+
+<h4>8.2.2 关系式</h4>
+<table>
+  <thead><tr><th>参数</th><th>自校准定义</th><th>参考值 @1284</th><th>用途</th></tr></thead>
+  <tbody>
+    <tr><td>行高 <code>h</code></td><td>全部 OCR 行框高度的中位数</td><td>77（0.060W）</td><td>所有纵向阈值的单位</td></tr>
+    <tr><td>头像列 <code>[aL,aR]</code></td><td>列亮度 σ 剖面中首个稳定高 σ 带</td><td>63 – 153（宽 0.071W）</td><td>锚点检测</td></tr>
+    <tr><td>主评正文 <code>main_x</code></td><td>行起点 x 直方图的左峰</td><td>181（0.141W）</td><td>主评层归属</td></tr>
+    <tr><td>回复正文 <code>reply_x</code></td><td>行起点 x 直方图的右峰</td><td>269（0.209W）</td><td>回复层归属</td></tr>
+    <tr><td>层容差 <code>tol</code></td><td><code>0.19h</code></td><td>±14 / ±16</td><td>层归属容差</td></tr>
+    <tr><td>点赞区 <code>like_x</code></td><td>右侧数字簇的左缘</td><td>&gt; 900（0.70W）</td><td>点赞数取值</td></tr>
+    <tr><td>视觉行合并</td><td><code>0.40h</code></td><td>30</td><td>B3 聚簇</td></tr>
+    <tr><td>重复识别判定</td><td><code>0.32h</code></td><td>25</td><td>B3 去重</td></tr>
+    <tr><td>头像块最小高</td><td><code>0.70h</code></td><td>55</td><td>排除小图标</td></tr>
+    <tr><td>正文行距断档</td><td><code>1.45h</code></td><td>110</td><td>一条评论正文结束</td></tr>
+    <tr><td>点赞纵向匹配</td><td><code>±0.34h</code></td><td>±26</td><td>定位对应点赞数</td></tr>
+    <tr><td>区间下沿偏移</td><td><code>−0.16h</code></td><td>−12</td><td>防昵称行高于锚点被切掉</td></tr>
+  </tbody>
+</table>
+<p class="tbl-note">纵向阈值全部换成 <code>h</code> 的倍数，字号、机型、系统缩放变化会被自动吸收；横向只依赖校准出的列基准，不依赖绝对宽度。</p>
+
+<div class="callout">
+  <span class="h">两条不随版式变的判据</span>
+  <p>① 层归属只看<strong>行起点 x</strong>，不看行宽 —— 长正文会伸进点赞区，按宽度判必错；② 昵称行可能比头像顶高 1–3 px，已由下沿偏移 <code>0.16h</code> 覆盖，不要为它对单条特判。</p>
+</div>
+
+<h4>8.2.3 自校准：每次必跑的三次测量</h4>
+<ol>
+  <li><strong>量行高</strong>：取全部 OCR 行框高度的中位数 <code>h</code>。拿不到稳定 <code>h</code>（区间空白或行数 &lt; 3）直接判失败。</li>
+  <li><strong>量列</strong>：列亮度 σ 剖面取头像带 <code>[aL,aR]</code>；行起点 x 直方图取 <code>main_x</code> / <code>reply_x</code>。两峰必须同时存在，只有单峰说明评论区被裁切或分层失效。</li>
+  <li><strong>量间距</strong>：相邻锚点距离取中位数，得单条评论典型高度，用来交叉检查断档阈值是否仍成立。</li>
+</ol>
+<p>三次测量在 B1 内完成，结果写入 <code>json → geom</code>，之后各步只读 <code>geom</code>，代码里不再出现字面像素值。</p>
+
+<h4>8.2.4 自检门禁</h4>
+<table>
+  <thead><tr><th>检查项</th><th>正常区间</th><th>越界处置</th></tr></thead>
+  <tbody>
+    <tr><td>头像块宽 ÷ W</td><td>0.055 – 0.085</td><td>&gt;0.10 或 &lt;0.045 → 停止</td></tr>
+    <tr><td>头像块高 ÷ 宽</td><td>0.85 – 1.15</td><td>越界 → 停止（检出的不是头像）</td></tr>
+    <tr><td><code>reply_x − main_x</code></td><td>0.055W – 0.085W</td><td>越界 → 停止（缩进层级变了）</td></tr>
+    <tr><td><code>main_x − aR</code></td><td>0.012W – 0.035W</td><td>越界 → 停止（正文与头像间距变了）</td></tr>
+    <tr><td>层命中率（落在两层基准 ±<code>0.19h</code> 的行占比）</td><td>≥ 0.90</td><td>0.85–0.90 降级继续并标注；&lt;0.85 停止</td></tr>
+    <tr><td>校准值 vs 参考值偏差</td><td>≤ 8%</td><td>按 8.2.5 三档处理</td></tr>
+    <tr><td>锚点间距中位数 vs 上次基线</td><td>±25%</td><td>越界告警（可能折叠或改版）</td></tr>
+    <tr><td>锚点数 vs 页面标注总数</td><td>相等</td><td>不等 → 按第 13 节折叠处理</td></tr>
+  </tbody>
+</table>
+
+<h4>8.2.5 偏离三档</h4>
+<table>
+  <thead><tr><th>偏差</th><th>动作</th><th>是否告知</th></tr></thead>
+  <tbody>
+    <tr><td>≤ 8%</td><td>采用校准值，静默通过</td><td>不必</td></tr>
+    <tr><td>8% – 25%</td><td>采用校准值继续，验收行加 <code>geom:+x%</code></td><td>结论里提一句</td></tr>
+    <tr><td>&gt; 25%，或 8.2.4 任一项「停止」</td><td>不切分、不生成文件、不猜参</td><td>必须停下提示，等新截图</td></tr>
+  </tbody>
+</table>
+
+<p>停止时按固定话术汇报，一次讲清：哪个指标、实测多少、你需要做什么。</p>
+<pre>几何自检未通过：头像列宽 0.142W（正常 0.055–0.085W）
+疑似微信评论区改版。已停止切分，未生成任何文件。
+请发一张当前版式的完整长截图，我据此更新参考值后再跑。</pre>
+
+<div class="callout deny">
+  <span class="h">禁止</span>
+  <p>① 为了让流程跑下去而临时改阈值；② 把 181 / 269 / 900 这类数字散落在脚本各处（只允许出现在「参考值表」一处）；③ 校准失败仍输出半成品 —— 半成品比没有更危险。</p>
+</div>
+
+<h3>8.3 评论区排版</h3>
+<p>数值取自微信客户端评论区实测（1452 px 局部截图采样），生成页一律照此执行，不允许"更好看"的自由发挥。</p>
+
+<div class="spec">
+<svg viewBox="0 0 660 234" role="img" aria-label="评论区块结构示意">
+  <line x1="99" y1="14" x2="99" y2="196" stroke="#0dc161" stroke-width="1" stroke-dasharray="3 4" opacity=".55"/>
+  <text x="103" y="206" font-size="9" fill="#0dc161" font-family="sans-serif">主评昵称／主评正文／回复头像 共用一条左边线</text>
+
+  <circle cx="52" cy="52" r="30" fill="#f2f2f2" stroke="#e3e3e3"/>
+  <text x="52" y="56" font-size="10" fill="#b0b0b0" text-anchor="middle" font-family="sans-serif">36</text>
+  <text x="99" y="40" font-size="14" fill="#8c8c8c" font-family="sans-serif">在路上</text>
+  <text x="152" y="40" font-size="11" fill="#8c8c8c" font-family="sans-serif">广东</text>
+  <text x="184" y="40" font-size="11" fill="#8c8c8c" font-family="sans-serif">6小时前</text>
+  <text x="600" y="40" font-size="11" fill="#8c8c8c" text-anchor="end" font-family="sans-serif">99</text>
+  <rect x="99" y="50" width="486" height="7" rx="3.5" fill="#191919" opacity=".8"/>
+  <rect x="99" y="63" width="462" height="7" rx="3.5" fill="#191919" opacity=".8"/>
+  <rect x="99" y="76" width="240" height="7" rx="3.5" fill="#191919" opacity=".8"/>
+
+  <circle cx="119" cy="128" r="20" fill="#f2f2f2" stroke="#e3e3e3"/>
+  <text x="119" y="132" font-size="9" fill="#b0b0b0" text-anchor="middle" font-family="sans-serif">24</text>
+  <text x="152" y="120" font-size="12" fill="#8c8c8c" font-family="sans-serif">金渐成</text>
+  <text x="192" y="120" font-size="11" fill="#0dc161" font-family="sans-serif">作者</text>
+  <text x="224" y="120" font-size="11" fill="#8c8c8c" font-family="sans-serif">5小时前</text>
+  <text x="600" y="120" font-size="11" fill="#8c8c8c" text-anchor="end" font-family="sans-serif">407</text>
+  <rect x="152" y="130" width="430" height="6.5" rx="3" fill="#191919" opacity=".78"/>
+  <rect x="152" y="142" width="350" height="6.5" rx="3" fill="#191919" opacity=".78"/>
+
+  <text x="20" y="228" font-size="9.5" fill="#b0b0b0" font-family="sans-serif">结构关系示意（非等比）· 数值见下表 · 昵称与元信息 #8C8C8C，正文 #191919，作者 #0DC161</text>
+</svg>
+</div>
+
+<table>
+  <thead><tr><th>元素</th><th>字号 / 行高</th><th>颜色</th><th>尺寸 / 间距</th></tr></thead>
+  <tbody>
+    <tr><td>「留言」标题</td><td>14 / 1.6</td><td>#8C8C8C</td><td>上 22、下 4；上方 1px #EDEDED 分隔</td></tr>
+    <tr><td>主评头像</td><td>—</td><td>占位 #F2F2F2</td><td>36×36 圆形，右间距 12</td></tr>
+    <tr><td>主评昵称</td><td>15 / 1.55</td><td>#8C8C8C</td><td>右 8；最大宽 46%，超长省略号</td></tr>
+    <tr><td>「作者」</td><td>13</td><td>#0DC161 <span class="chip no">无底色</span></td><td>右 8，不得做成胶囊标签</td></tr>
+    <tr><td>地区 / 时间</td><td>13</td><td>#8C8C8C</td><td>各右 8</td></tr>
+    <tr><td>点赞</td><td>13</td><td>数字 #8C8C8C，图标 #B2B2B2</td><td>右对齐；图标 13×13 描边 SVG；不写"回复"二字</td></tr>
+    <tr><td>主评正文</td><td>16 / 1.6</td><td>#191919</td><td>上 5；<code>word-break:break-word</code></td></tr>
+    <tr><td>回复头像</td><td>—</td><td>占位 #F2F2F2</td><td>24×24 圆形，右间距 8，与主评正文左对齐</td></tr>
+    <tr><td>回复昵称</td><td>13</td><td>#8C8C8C</td><td>右 6；最大宽 50%</td></tr>
+    <tr><td>回复「作者」</td><td>12.5</td><td>#0DC161</td><td>右 6</td></tr>
+    <tr><td>回复正文</td><td>15 / 1.62</td><td>#191919</td><td>上 4</td></tr>
+    <tr><td>回帖前缀</td><td>15</td><td>#8C8C8C</td><td>格式 <code>回复 昵称：</code>，仅当回帖指向"人"时出现</td></tr>
+    <tr><td>条目间距</td><td>—</td><td>分割线 #F7F7F7</td><td>上下 16；回复块距正文 13</td></tr>
+    <tr><td>版心</td><td>—</td><td>白底</td><td>与正文同宽 677，左右内边距 20</td></tr>
+  </tbody>
+</table>
+
+<div class="callout deny">
+  <span class="h">禁止项</span>
+  <p>① 昵称不得用蓝色（<code>#576b95</code> 是链接色）；②「作者」不得用绿底白字胶囊；③ 不得出现"回复 24 ♡"这类混合控件；④ 不得为对齐而改写昵称或截断正文。</p>
+</div>
+
+<h3>8.4 表情与符号策略</h3>
+<p>策略：<strong>全部省略，不设占位符</strong>。表情只承担语气，删除后句子仍完整；保留占位符会污染纯文本检索与后续 diff。注意此策略只针对评论区，正文与标题里的符号属原文，不适用。</p>
+<table>
+  <thead><tr><th>类别</th><th>识别方式</th><th>处理</th><th>计数</th></tr></thead>
+  <tbody>
+    <tr><td>微信界面徽章（认证、等级）</td><td>昵称尾部彩色小方块，常被识别成 <code>X</code> <code>Q</code> <code>凶</code> <code>0. 0</code></td><td>删除，不视为昵称内容</td><td>不单列</td></tr>
+    <tr><td>昵称内表情</td><td>昵称尾部彩色块</td><td>删除，保留昵称主体</td><td><code>emoji.nick</code></td></tr>
+    <tr><td>正文／回复表情</td><td>字框内彩色像素 &gt; 140 且无对应笔画</td><td>删除；被误识成汉字则定点删除该字</td><td><code>emoji.body</code></td></tr>
+  </tbody>
+</table>
+<ol>
+  <li>先按附录 B 批量删除圈号、孤立符号、不配对括号。</li>
+  <li>再逐条核对"彩色字框"，把被认成汉字的符号<strong>定位到条目与位置后删除</strong>，不做全文替换。</li>
+  <li>删除后重算字数，写入 <code>emoji</code> 统计。</li>
+</ol>
+<div class="callout deny">
+  <p>① 用 <code>[表情]</code> 或近似表情回填；② 用全局替换修字（会误伤正常文本）；③ 借外部知识补人名、补错字 —— 错字保留原样，只在 <code>issues</code> 登记。</p>
+</div>
+
+<h2 id="s9"><span class="no">9</span>数据模型</h2>
+
+<p>每篇一个 JSON，正文与评论同文件，便于校验"两段是否来自同一篇"。全站索引 <code>articles.json</code> 只存列表字段。</p>
+
+<pre>{
+  "title": "乡音难改~",
+  "source": {
+    "url": "https://mp.weixin.qq.com/s/xxxx",
+    "screenshot": "IMG_3337.JPG",
+    "sha256": "&lt;原图指纹&gt;",
+    "captured_at": "2026-12-07T15:20:00+08:00",
+    "pdf": "乡音难改~.pdf",
+    "grade": "A",
+    "geom": { "h": 77, "avatar": [63, 153], "main_x": 181, "reply_x": 269,
+              "like_x": 900, "dev": 0.02, "adjusted": false }
+  },
+  "meta": {
+    "account": "金渐成", "author": "天玑", "created": "2026-12-07 08:48",
+    "ip": "", "biz": "MzYz...", "mid": "2247485544", "idx": "1",
+    "comment_id": "4815264770633252867"
+  },
+  "body": {
+    "source": "link", "style_loss": false,
+    "chars": 3218, "paras": 47, "images": 9,
+    "embeds_removed": [ { "kind": "miniprogram", "at": 12 } ]
+  },
+  "policy": { "emoji": "omit", "author_tag": "text-green", "embed": "drop" },
+  "emoji": { "body": 10, "nick": 2, "badge": 3 },
+  "total": { "main": 28, "replies": 28, "likes": null },
+  "issues": [
+    { "scope": "comments", "idx": 3, "type": "ocr-char", "text": "惯", "expect": "愤" }
+  ],
+  "comments": [
+    {
+      "idx": 1, "nick": "在路上", "loc": "广东", "time": "6小时前",
+      "like": "99", "text": "各种群往往是情绪的放大器……",
+      "replies": [
+        { "nick": "金渐成", "role": "author", "reply_to": "", "loc": "",
+          "time": "5小时前", "like": "407", "text": "其实你怀念的并不是故土……" }
+      ]
+    }
+  ]
+}</pre>
+
+<table>
+  <thead><tr><th>字段</th><th>含义</th><th>约束</th></tr></thead>
+  <tbody>
+    <tr><td><code>source.grade</code></td><td>A / B / B− / C / D</td><td>必填；决定哪些字段可信</td></tr>
+    <tr><td><code>source.geom</code></td><td>校准结果（行高、列基准、偏差）</td><td>必填；<code>dev</code> &gt; 0.25 时文件不应存在</td></tr>
+    <tr><td><code>body.source</code></td><td><code>link</code> / <code>pdf</code> / <code>shot</code></td><td>决定 <code>style_loss</code> 取值</td></tr>
+    <tr><td><code>body.embeds_removed</code></td><td>被删除的嵌入块及位置</td><td>每块一条，不可汇总成数字</td></tr>
+    <tr><td><code>comments[].idx</code></td><td>主评纵向序号，1 起</td><td>连续，不得重排</td></tr>
+    <tr><td><code>nick</code> / <code>text</code></td><td>昵称、正文</td><td>非空；不含表情</td></tr>
+    <tr><td><code>replies[].role</code></td><td><code>author</code> / <code>reader</code></td><td>决定是否显示绿色"作者"</td></tr>
+    <tr><td><code>replies[].reply_to</code></td><td>被回复者昵称</td><td>空=回复主评；非空则渲染前缀</td></tr>
+    <tr><td><code>issues[]</code></td><td>已识别但未修的问题</td><td>带 <code>scope</code>，只登记不改原文</td></tr>
+  </tbody>
+</table>
+
+<h2 id="s10"><span class="no">10</span>两遍验证</h2>
+
+<p>第一遍查<strong>数据</strong>，第二遍查<strong>成品</strong>。任何一遍不通过，回到对应步骤重跑，不得手工改 HTML。正文与评论各查各的，因为它们的错误形态完全不同。</p>
+
+<h3>10.1 第一遍 · 数据层</h3>
+<table>
+  <thead><tr><th>对象</th><th>指标</th><th>方法</th><th>通过阈值</th></tr></thead>
+  <tbody>
+    <tr><td>正文</td><td>来源一致</td><td>有链接时：<code>body.chars</code> 与 <code>js_content</code> 纯文本字数比对</td><td>差 = 0</td></tr>
+    <tr><td>正文</td><td>图片齐全</td><td>原页 <code>&lt;img&gt;</code> 数 vs 本地文件数</td><td>缺失 = 0（占位图除外）</td></tr>
+    <tr><td>正文</td><td>无残留</td><td>扫描 <code>&lt;script</code> / <code>iframe</code> / <code>mp-</code> / <code>data-</code></td><td>= 0</td></tr>
+    <tr><td>正文</td><td>无链接时</td><td>有 PDF 时逐字比对文字层；无 PDF 时比对截图 OCR 反抽</td><td>首末段一致；字数差 ≤ 2‰</td></tr>
+    <tr><td>评论</td><td>几何自检</td><td>8.2.4 的 8 项逐项执行</td><td>无「停止」项；<code>geom.dev</code> ≤ 0.25</td></tr>
+    <tr><td>评论</td><td>条目完整性</td><td>锚点数 vs 生成条目数</td><td>相等，且 ≥ 页面标注总数（若有）</td></tr>
+    <tr><td>评论</td><td>字段完整</td><td>逐条检查 <code>nick</code> / <code>text</code> 非空</td><td>缺失 = 0</td></tr>
+    <tr><td>评论</td><td>串行</td><td>主评行与回复行是否互串、是否跨条合并</td><td>串行 = 0</td></tr>
+    <tr><td>评论</td><td>文本准确度</td><td>有 PDF 时与文字层逐字比对；无 PDF 时两遍独立 OCR 互校</td><td>均值 ≥ 0.99；字数差 ≤ 2‰</td></tr>
+  </tbody>
+</table>
+
+<h3>10.2 第二遍 · 成稿层</h3>
+<table>
+  <thead><tr><th>指标</th><th>方法</th><th>通过阈值</th></tr></thead>
+  <tbody>
+    <tr><td>反抽一致</td><td>从 HTML 抽回标题 + 正文段 + 全部评论段，与 JSON 逐字比对</td><td>差异 = 0</td></tr>
+    <tr><td>结构闭合</td><td><code>div</code> / <code>section</code> 开闭计数</td><td>相等</td></tr>
+    <tr><td>资源存在</td><td>所有 <code>src</code> 落盘检查</td><td>缺失 = 0</td></tr>
+    <tr><td>头像序号</td><td>提取 <code>av-mNN</code></td><td>连续且无重复</td></tr>
+    <tr><td>版式合规</td><td>颜色 token 计数（正文 #3F3F3F / 评论 #191919、#8C8C8C、#0DC161）</td><td>均在位；昵称无 <code>#576b95</code></td></tr>
+    <tr><td>表情残留</td><td>扫描评论区 emoji 码位</td><td>= 0</td></tr>
+    <tr><td>翻页可用</td><td>上下篇链接指向存在的文件</td><td>断链 = 0</td></tr>
+  </tbody>
+</table>
+
+<div class="callout">
+  <span class="h">验收结论写法</span>
+  <p>固定格式：<code>等级 A · 正文 3218 字/9 图/嵌入 1 · 评论 28/28（回复 28）· 反抽差异 0 · 头像缺失 0 · 与 PDF 一致 27/28（无 PDF 记 —） · 未修问题 1 条</code>。问题必须逐条列在 <code>issues[]</code>，不隐藏。</p>
+</div>
+
+<h2 id="s11"><span class="no">11</span>目录与命名</h2>
+
+<pre>公众号归档/
+├─ 输入/
+│  └─ 2026-12-07/
+│     ├─ link.txt              <span class="c"># 文章链接，一行</span>
+│     ├─ IMG_3337.JPG          <span class="c"># 评论区长截图，只读</span>
+│     └─ 乡音难改~.pdf          <span class="c"># 备用，默认不要</span>
+├─ articles/
+│  └─ 2026-12-07_乡音难改~.html
+├─ data/
+│  └─ 2026-12-07_乡音难改~.json
+├─ assets/
+│  └─ 2026-12-07-a1b2c3/       <span class="c"># 正文图 img-*.ext + 头像 av-mNN.jpg</span>
+├─ articles.json               <span class="c"># 全站索引</span>
+├─ index.html                  <span class="c"># 目录页，按年月分组</span>
+├─ wx2html.py                  <span class="c"># 正文链路 A</span>
+└─ tools/
+   ├─ segment.py      <span class="c"># 链路 B：自校准+门禁 → 评论 items</span>
+   ├─ clean.py        <span class="c"># 表情与符号清理、统计</span>
+   ├─ render.py       <span class="c"># 合成整篇 HTML</span>
+   ├─ verify.py       <span class="c"># 两遍验证，结果打终端</span>
+   ├─ verify_html.py  <span class="c"># 反抽校验（早期版，留作对照）</span>
+   └─ pdf_avatar.py   <span class="c"># 备用路径：PDF 头像与字号分层</span></pre>
+
+<p class="tbl-note">正文链路已跑通（<code>wx2html.py</code> 单文件完成 A1–A6 + 索引 + 翻页）。评论链路六个脚本已迁入 <code>tools/</code>，是当初一次性跑通的原样实现，尚未改成命令行参数：首次使用前改各文件顶部的输入路径常量，并按 8.2.3 / 8.2.4 补自校准与门禁 —— 阈值不留在脚本里，<code>segment.py</code> 入口不通过就直接非零退出，不产出 items。</p>
+
+<ul>
+  <li>日期一律取文章发布日，不用抓取日；同日多篇追加 <code>_2</code>。</li>
+  <li>文件名中的标题保留原文，去掉 <code>/ : * ? " &lt; &gt; |</code> 与方括号，长度上限 90。</li>
+  <li>原图只读，任何处理不得修改输入文件。</li>
+</ul>
+
+<h2 id="s12"><span class="no">12</span>每日 SOP</h2>
+
+<table>
+  <thead><tr><th>步</th><th>操作</th><th>命令</th><th>通过条件</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td>存输入</td><td>链接 + 长截图放入 <code>输入/日期/</code>；PDF 仅在取页失败时再要</td><td>文件名与 <code>sha256</code> 已登记</td></tr>
+    <tr><td>2</td><td>取正文</td><td><code>python3 wx2html.py &lt;URL&gt;</code></td><td>标题、时间、图数正确；嵌入块已登记</td></tr>
+    <tr><td>3</td><td>切评论</td><td><code>python3 tools/segment.py --shot IMG.JPG</code></td><td>自检无停止项；锚点数 = 条目数</td></tr>
+    <tr><td>4</td><td>清理</td><td><code>python3 tools/clean.py</code></td><td>emoji 码位 0；孤符号 0</td></tr>
+    <tr><td>5</td><td>合成</td><td><code>python3 tools/render.py --date 2026-12-07</code></td><td>正文 + 评论两段都在；头像 28 张</td></tr>
+    <tr><td>6</td><td>验证</td><td><code>python3 tools/verify.py</code></td><td>第 10 节阈值全通过</td></tr>
+    <tr><td>7</td><td>交付</td><td>打开 HTML 目检一次</td><td>版心 677、无横向滚动、翻页可用</td></tr>
+  </tbody>
+</table>
+
+<div class="callout warn">
+  <span class="h">单次人工上限</span>
+  <p>若 <code>issues[]</code> 超过 5 条，或锚点数与总数不符，停止交付，重截。不要用"看起来差不多"验收评论区，也不要因为正文对得上就默认评论也对 —— 两段的失败模式互不相干。</p>
+</div>
+
+<h2 id="s13"><span class="no">13</span>边界与降级</h2>
+
+<table>
+  <thead><tr><th>场景</th><th>表现</th><th>处理</th></tr></thead>
+  <tbody>
+    <tr><td>链接被风控</td><td>返回验证页 / cooldown / 隐私设置</td><td>不重试绕行；走 5.2 备用路径（PDF 优先，无则以截图 OCR 重建），等级降 B/B−，记 <code>link_blocked</code></td></tr>
+    <tr><td>无 js_content</td><td>取不到正文容器</td><td>多为已删除或改版；有 PDF 用 PDF，无则纯截图 OCR（B−）</td></tr>
+    <tr><td>评论被折叠</td><td>锚点数少于页面标注总数</td><td>标 <code>grade: incomplete</code>，重截；不得补写</td></tr>
+    <tr><td>截图分段拼接</td><td>头像列断裂、y 不连续</td><td>拒绝处理，要求整图</td></tr>
+    <tr><td>微信改版 / 字号变化</td><td>自检偏差 &gt; 25%，或层命中率 &lt; 0.85</td><td>停止，按 8.2.5 话术要新截图，更新参考值后再跑</td></tr>
+    <tr><td>读者回读者</td><td>回复层出现 <code>回复 X：</code> 前缀</td><td><code>reply_to = X</code>，<code>role = reader</code>，不给绿字作者</td></tr>
+    <tr><td>头像纯白/纯色</td><td>亮度 σ 过低漏检</td><td>用相邻锚点间距均分补齐，并登记</td></tr>
+    <tr><td>同名昵称重复</td><td>两条内容不同、昵称相同</td><td>按 y 递增排序，禁止按文本聚合</td></tr>
+    <tr><td>点赞数变动</td><td>两次抓取数值不同</td><td>以本次抓取为准，不合并、不取最大</td></tr>
+    <tr><td>时间为"昨天"</td><td>无绝对时间</td><td>原样保留，另记 <code>captured_at</code></td></tr>
+    <tr><td>昵称含定位</td><td>昵称尾部粘着"上海"</td><td>按词表剥离为 <code>loc</code>，剥离后昵称不得为空</td></tr>
+    <tr><td>正文含图片</td><td>评论区内嵌图</td><td>按 <code>assets/</code> 落盘并在 JSON 记 <code>media[]</code></td></tr>
+    <tr><td>正文被删改</td><td>原文已修改，PDF 是旧版</td><td>以本次链接为准，差异记 <code>text_changed</code>，不合并</td></tr>
+    <tr><td>标题超长</td><td>&gt; 90 字符</td><td>只截文件名，页面标题完整显示</td></tr>
+  </tbody>
+</table>
+
+<h2 id="s14"><span class="no">14</span>变更记录</h2>
+<table class="log">
+  <thead><tr><th>版本</th><th>日期</th><th>变更</th></tr></thead>
+  <tbody>
+    <tr><td>v2.1</td><td>2026-12-08</td><td>输入口径修正：标准输入定为<strong>链接 + 长截图</strong>，PDF 由「旁证与备用源」降为<strong>备用路径</strong>（仅链接失效、或文字需逐字校对时启用）；第 2 节重排为 2.1 链接 / 2.2 截图 / 2.3 PDF，能力矩阵与归档等级同步调序，验证项与 SOP 中 PDF 一律标注为可选</td></tr>
+    <tr><td>v2.0</td><td>2026-12-08</td><td>范围从「评论区还原」扩为「整篇文章还原」：新增文章头、正文还原（链接/PDF/截图三路）、正文图、正文排版、能力矩阵与五级归档；评论区收为第 8 节，几何保持自适应</td></tr>
+    <tr><td>v1.1</td><td>2026-12-08</td><td>交付物精简为 JSON + HTML；几何参数改为自适应，加 8 项门禁与三档偏离处置</td></tr>
+    <tr><td>v1.0</td><td>2026-12-08</td><td>首版：评论区截图单源 + PDF/链接旁证；排版数值、表情策略、两遍验证定稿</td></tr>
+  </tbody>
+</table>
+
+<h2 id="a1"><span class="no">A</span>附录 A · 正则与词表</h2>
+
+<pre><span class="c"># 时间（从行尾剥离，先剥时间后剥地区）</span>
+TIME = r'(\d+\s*(?:小时|分钟|秒|天)前|昨天|前天|刚刚)'
+
+<span class="c"># 地区（按长度降序匹配，避免"中国香港"被"香港"截断）</span>
+REGION = ['中国香港','中国澳门','中国台湾','新加坡','马来西亚','日本','美国','加拿大','澳大利亚',
+          '内蒙古','黑龙江','广东','江苏','浙江','上海','北京','天津','重庆','河北','山西','辽宁',
+          '吉林','安徽','福建','江西','山东','河南','湖北','湖南','广西','海南','四川','贵州',
+          '云南','西藏','陕西','甘肃','青海','宁夏','新疆','香港','澳门','台湾']
+
+<span class="c"># 回帖前缀（读者回读者）</span>
+REPLY_TO = r'^回复\s*([^：:]{1,20})[：:]'</pre>
+
+<h2 id="a2"><span class="no">B</span>附录 B · 清理符号表</h2>
+
+<p>仅用于评论区。正文与标题不做符号清理。</p>
+
+<table>
+  <thead><tr><th>类型</th><th>字符</th><th>动作</th></tr></thead>
+  <tbody>
+    <tr><td>圈号</td><td>① – ⑳、⓪ – ⓿、㊀ – ㊉</td><td>删除</td></tr>
+    <tr><td>孤立符号</td><td><code>° ◎ ● ○ ◆ ◇ ※ ¤</code></td><td>删除（夹在汉字间或行尾时）</td></tr>
+    <tr><td>不配对括号</td><td>孤立 <code>（</code></td><td>删除；配对括号保留</td></tr>
+    <tr><td>零宽字符</td><td>U+200B–200F、U+FEFF</td><td>删除</td></tr>
+    <tr><td>昵称尾部残字</td><td><code>X</code> <code>Q</code> <code>凶</code> <code>0. 0</code></td><td>删除（仅限昵称尾部）</td></tr>
+    <tr><td>行首尾标点</td><td>行首 <code>，、。；：</code></td><td>删除</td></tr>
+  </tbody>
+</table>
+
+<div class="callout">
+  <span class="h">一条判据</span>
+  <p>清理只看字符本身与位置，不看语义。任何需要"懂内容才知道该删什么"的修改，一律降级为 <code>issues[]</code> 登记，保留原样。</p>
+</div>
+
+<h2 id="a3"><span class="no">C</span>附录 C · 容器与字段</h2>
+
+<h4>正文容器</h4>
+<pre><span class="c"># 从 id="js_content" 的起点开始，按 div 深度配平找闭合，不能用正则找第一个 </span>
+i = h.find('id="js_content"')
+start = h.find('&gt;', i) + 1
+depth, pos = 1, start
+while depth &gt; 0:
+    nd, cd = h.find('&lt;div', pos), h.find('&lt;/div', pos)
+    if cd &lt; 0: end = len(h); break
+    if 0 &lt;= nd &lt; cd: depth += 1; pos = nd + 4
+    else:
+        depth -= 1; pos = cd + 5
+        if depth == 0: end = cd</pre>
+
+<h4>字段提取</h4>
+<table>
+  <thead><tr><th>字段</th><th>正则 / 位置</th></tr></thead>
+  <tbody>
+    <tr><td>标题</td><td><code>og:title</code> → <code>var msg_title</code></td></tr>
+    <tr><td>公众号</td><td><code>nick_name</code> → <code>id="js_name"</code></td></tr>
+    <tr><td>作者</td><td><code>meta[name=author]</code></td></tr>
+    <tr><td>时间</td><td><code>create_time</code> → <code>create_timestamp</code>（Unix）</td></tr>
+    <tr><td>IP 属地</td><td><code>id="js_ip_wording"</code></td></tr>
+    <tr><td>评论参数</td><td><code>biz</code> / <code>mid</code> / <code>idx</code> / <code>comment_id</code>（均有单双引号两种写法）</td></tr>
+    <tr><td>图片真址</td><td><code>data-src</code> → <code>src</code>；扩展名 <code>wx_fmt=</code></td></tr>
+  </tbody>
+</table>
+
+<div class="callout warn">
+  <span class="h">风控识别</span>
+  <p>页面无 <code>js_content</code> 时，先判断是哪种：含「隐私设置」→ 作者侧限制，不可绕；含「验证」/「cooldown」→ 本机触发风控，稍后重试或换网络；两者都没有 → 文章已删除或改版。三种都不重试第二次。</p>
+</div>
+
+</article>
+</div>
+
+<footer>
+  <div>微信公众号文章还原方案 · v2.1 · 2026-12-08 · 供本地归档使用</div>
+</footer>
+</div>
+</body>
+</html>
