@@ -5,15 +5,17 @@
 
 推荐流程（一次准备，之后输入链接直接用）：
   1) python3 fetch_comments.py prepare
-     脚本临时开启抓包代理，你在微信电脑版打开任意一篇公众号文章，
+     先 Command+Q 完全退出微信（微信会缓存启动时的代理，不退出会抓不到），
+     脚本临时开启抓包代理，你再打开微信、点开任意一篇公众号文章并滚到评论区，
      脚本自动抓取登录参数（key/pass_ticket/uin）存到 auth.json，并自动恢复网络。
  2) python3 fetch_comments.py fetch "文章链接"
      普通短链即可，脚本按公众号自动匹配缓存的登录态抓评论，
      默认输出 JSON、Markdown 和 HTML 到 comments/。
      HTML 会还原整篇文章（正文 + 评论），去掉广告和小程序等嵌入块，仅静态展示。
 
-登录态有有效期，失效后重跑一次 prepare 即可。也可跳过 prepare，
-直接把微信「···」→「复制链接」得到的完整链接（带 key/pass_ticket）传给 fetch。
+登录态有有效期，失效后重跑一次 prepare 即可（记得先 Cmd+Q 退出微信）。
+微信「复制链接」现在只给短链（不带 key），因此无登录态时短链解析不出 __biz；
+若手头有带 key/pass_ticket/uin 的完整链接，可直接传给 fetch。
 
 备选：login 命令（浏览器 Cookie）一般无需使用。
 
@@ -178,6 +180,42 @@ def get_auth_for_biz(store: dict[str, Any], biz: str) -> dict[str, str]:
     if not isinstance(entry, dict):
         return {}
     return {k: str(entry[k]) for k in AUTH_KEYS if entry.get(k)} if all(entry.get(k) for k in AUTH_REQUIRED) else {}
+
+
+# ---------- 链接脱敏 ----------
+
+# 原文链接只保留这四个公开定位参数；其余（key/pass_ticket/uin/exportkey 等）都是登录凭据。
+PUBLIC_KEEP = ("__biz", "mid", "idx", "sn")
+CREDENTIAL_KEYS = {
+    "key", "pass_ticket", "uin", "exportkey", "chksm", "poc_token",
+    "sessionid", "session_us", "wx_header", "ascene", "subscene",
+    "devicetype", "version", "lang", "nettype", "fontgear", "abtest_cookie",
+    "clicktime", "enterid", "from", "isappinstalled", "isappinstall",
+    "scene", "srcid", "sharer_sharetime", "sharer_shareid", "sharer_shareinfo",
+}
+
+
+def sanitize_url(url: str) -> str:
+    """把抓取用的链接转成可落盘/可分享的无凭据链接。
+
+    微信打开文章时的 URL 带 key / pass_ticket / uin / exportkey，属短时效登录凭据，
+    一旦写进快照或归档就等于泄露账号。规则：
+      - 短链 /s/<token>：原样返回
+      - 完整链接：只保留 __biz/mid/idx/sn，重建为 /s?... 形式
+      - 其他：剥掉凭据与跟踪参数
+    """
+    if not url:
+        return url
+    p = urlparse(url)
+    qs = parse_qs(p.query)
+    if p.path.startswith("/s/") and len(p.path) > 3:
+        return url
+    if all(k in qs for k in PUBLIC_KEEP):
+        kept = {k: qs[k][0] for k in PUBLIC_KEEP}
+        return "https://mp.weixin.qq.com/s?" + urlencode(kept, safe="=")
+    kept = {k: v[0] for k, v in qs.items() if k.lower() not in CREDENTIAL_KEYS}
+    base = f"{p.scheme or 'https'}://{p.netloc or 'mp.weixin.qq.com'}{p.path}"
+    return f"{base}?{urlencode(kept, safe='=')}" if kept else base
 
 
 # ---------- 文章参数解析 ----------
@@ -794,16 +832,22 @@ def probe_auth(
         return "error", f"网络错误：{exc}"
 
 
-def _auth_age_days(saved: str) -> int | None:
-    """从 ISO 时间字符串算出距今天数；解析失败返回 None。"""
+def _auth_age_hours(saved: str) -> float | None:
+    """从 ISO 时间字符串算出距今天小时数；解析失败返回 None。"""
     if not saved or saved == "?":
         return None
     try:
         dt = datetime.fromisoformat(saved)
         delta = datetime.now(dt.tzinfo) - dt
-        return max(0, delta.days)
+        return max(0.0, delta.total_seconds() / 3600)
     except (ValueError, TypeError):
         return None
+
+
+def _auth_age_days(saved: str) -> int | None:
+    """从 ISO 时间字符串算出距今天数；解析失败返回 None。"""
+    hours = _auth_age_hours(saved)
+    return None if hours is None else int(hours // 24)
 
 
 def cmd_check(args: argparse.Namespace) -> None:
@@ -836,16 +880,21 @@ def cmd_check(args: argparse.Namespace) -> None:
             status, detail = probe_auth(session, biz, auth, entry.get("source") or {})
         else:
             # 默认离线检查：只看参数是否齐全、保存了多久，不发网络请求。
+            # 微信 key 是短时效凭证，隔夜（十几小时）就可能失效；离线无法判定，
+            # 因此保存超过 1 天即标为 stale，不能因为"参数齐全"就说有效。
             age_days = _auth_age_days(saved)
-            if age_days is None:
-                status, detail = "ok", "参数齐全（保存时间未知）"
-            elif age_days >= 7:
-                status, detail = "stale", f"已保存 {age_days} 天，登录态很可能已过期"
+            age_hours = _auth_age_hours(saved)
+            if age_hours is None:
+                status, detail = "unknown", "保存时间未知，无法离线判断（加 --probe 实测）"
+            elif age_hours >= 12:
+                status, detail = "stale", f"已保存约 {int(age_hours)} 小时，微信 key 短时效，很可能已失效（加 --probe 实测）"
+            elif age_hours >= 1:
+                status, detail = "ok", f"参数齐全，已保存约 {int(age_hours)} 小时（离线判断，非实测；加 --probe 验证）"
             else:
-                status, detail = "ok", f"参数齐全，已保存 {age_days} 天"
-        icons = {"ok": "✓", "expired": "✗", "captcha": "!", "no_source": "?", "error": "!", "stale": "!"}
+                status, detail = "ok", f"参数齐全，已保存不到 1 小时（离线判断，非实测；加 --probe 验证）"
+        icons = {"ok": "✓", "expired": "✗", "captcha": "!", "no_source": "?", "error": "!", "stale": "!", "unknown": "?"}
         print(f"  [{label}] {icons.get(status, '?')} {status}: {detail}（保存于 {saved}）")
-        if status in ("expired", "captcha", "no_source", "error", "stale"):
+        if status in ("expired", "captcha", "no_source", "error", "stale", "unknown"):
             expired += 1
 
     print()
@@ -991,7 +1040,7 @@ def cmd_fetch(args: argparse.Namespace) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
 
     for index, url in enumerate(urls, 1):
-        print(f"[{index}/{len(urls)}] {url}")
+        print(f"[{index}/{len(urls)}] {sanitize_url(url)}")
         params, html, final_url = resolve_article(session, url)
         # 链接未带登录参数时，按 __biz 从缓存补齐；补齐后用登录态重新取一次页面，
         # 因为匿名请求可能落到验证页，拿不到 comment_id 和正文。
@@ -1029,12 +1078,27 @@ def cmd_fetch(args: argparse.Namespace) -> None:
             raw = []
             comment_error = str(exc)
             print(f"警告：评论抓取失败：{exc}；已生成无评论版本。", file=sys.stderr)
+            if "no session" in comment_error.lower() or "ret=" in comment_error:
+                print(
+                    "  登录态已失效（微信 key 是短时效凭证，隔夜通常就过期）。恢复方式：\n"
+                    "  A) 推荐：先 `Command + Q` 完全退出微信（点红叉只是关窗口，进程还在），"
+                    "再运行 `prepare`，然后重新打开微信、打开该公众号一篇文章并滚到评论区；"
+                    "脚本会自动抓新参数存入 auth.json，之后再 fetch。\n"
+                    "  B) 若手里已有带 key/pass_ticket/uin 的完整链接（如从抓包记录取得），"
+                    "可直接 `fetch \"完整链接\"`，无需 prepare。\n"
+                    "  C) 只想确认是否过期：`check --probe` 会发真实请求实测。\n"
+                    "  注意：微信「复制链接」现在只给短链，不带 key，不能用于免 prepare 抓取。",
+                    file=sys.stderr,
+                )
         data = normalize_comments(raw, title, nick, final_url, comment_id)
         if comment_error:
             data["comment_error"] = comment_error
         body_html, article_meta = extract_article_body(html)
         data["article"].update(article_meta)
         data["article"]["body_html"] = body_html
+        # 落盘前脱敏：快照/md/html 里的原文链接都不带 key/pass_ticket/uin/exportkey
+        public_url = sanitize_url(final_url)
+        data["article"]["url"] = public_url
         stem = safe_filename(title or "article")
         md_block = render_markdown(data)
 
@@ -1045,7 +1109,7 @@ def cmd_fetch(args: argparse.Namespace) -> None:
         if args.format in ("md", "both", "all"):
             md_path = out_dir / f"{stem}.md"
             md_path.write_text(
-                f"# {title or '微信文章评论'}\n\n- 原文：{final_url}\n- 抓取时间：{data['fetched_at']}\n\n---\n\n{md_block}\n",
+                f"# {title or '微信文章评论'}\n\n- 原文：{public_url}\n- 抓取时间：{data['fetched_at']}\n\n---\n\n{md_block}\n",
                 encoding="utf-8",
             )
             print(f"  Markdown: {md_path}")
@@ -1077,7 +1141,8 @@ def build_parser() -> argparse.ArgumentParser:
             "  python3 fetch_comments.py fetch '链接' --append-to '/path/to/archive.md'\n"
             "\n"
             "其他方式：\n"
-            "  也可把微信「复制链接」得到的完整链接（带 key/pass_ticket）直接传给 fetch，无需 prepare。\n"
+            "  短链需已有登录态缓存（auth.json）；无缓存时先 prepare（运行前请 Cmd+Q 完全退出微信）。\n"
+            "  若手头有带 key/pass_ticket/uin 的完整链接，可直接传给 fetch，无需 prepare。\n"
             "  login 命令为浏览器 Cookie 备选方案，一般无需使用。\n"
         ),
     )

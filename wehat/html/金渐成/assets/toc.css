@@ -1,0 +1,16 @@
+/* 目录页样式（模板 template/index.html 引用） */
+:root{--line:#ededed;--side:#f7f7f7}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;height:100%;background:#fff;
+  font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;color:#3f3f3f;-webkit-font-smoothing:antialiased}
+.layout{display:flex;height:100vh}
+.sidebar{flex:0 0 260px;width:260px;background:var(--side);border-right:1px solid var(--line);overflow:auto;padding:24px 0}
+.sidebar h1{font-size:15px;color:#8c8c8c;font-weight:500;margin:0 18px 16px;letter-spacing:.04em}
+.sidebar .grp{font-size:12px;color:#b0b0b0;margin:14px 18px 6px}
+.sidebar a{display:block;padding:10px 18px;text-decoration:none;color:#555;font-size:14px;line-height:1.5;border-left:3px solid transparent;cursor:pointer}
+.sidebar a:hover{background:#efefef}
+.sidebar a.active{background:#fff;color:#1a1a1a;font-weight:600;border-left-color:#07c160}
+.sidebar a .d{display:block;font-size:11px;color:#aaa;margin-top:2px}
+.main{flex:1 1 auto;min-width:0;height:100vh}
+.main iframe{width:100%;height:100%;border:0;display:block;background:#fff}
+@media(max-width:760px){.sidebar{flex:0 0 150px;width:150px}.sidebar a{padding:8px 12px;font-size:13px}}

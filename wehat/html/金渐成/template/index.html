@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>金渐成 · 文章目录</title>
+<link rel="stylesheet" href="assets/toc.css">
+</head>
+<body>
+<div class="layout">
+  <nav class="sidebar">
+    <h1>金渐成 · 文章目录</h1>
+    <div id="toc"></div>
+  </nav>
+  <main class="main"><iframe id="viewer" title="article"></iframe></main>
+</div>
+<script>
+const ARTICLES = __ARTICLES__;
+const toc = document.getElementById('toc');
+const viewer = document.getElementById('viewer');
+const groups = {};
+ARTICLES.forEach(a => {
+  const g = a.date.slice(0, 7);
+  (groups[g] = groups[g] || []).push(a);
+});
+Object.keys(groups).sort().reverse().forEach(g => {
+  const h = document.createElement('div');
+  h.className = 'grp'; h.textContent = g; toc.appendChild(h);
+  groups[g].sort((x, y) => y.date.localeCompare(x.date)).forEach(a => {
+    const link = document.createElement('a');
+    link.href = a.file;
+    link.innerHTML = a.title.replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'})[c]) + '<span class="d">' + a.date + '</span>';
+    link.onclick = e => { e.preventDefault(); open(a.file, link); };
+    link.dataset.file = a.file;
+    toc.appendChild(link);
+  });
+});
+function open(file, link) {
+  viewer.src = file;
+  document.querySelectorAll('.sidebar a').forEach(a => a.classList.remove('active'));
+  link.classList.add('active');
+}
+const first = toc.querySelector('a');
+if (first) open(first.dataset.file, first);
+</script>
+</body>
+</html>

@@ -1,3 +1,5 @@
 requests>=2.31
-playwright>=1.45
 beautifulsoup4>=4.12
+mitmproxy>=10.0
+# playwright 仅 login 命令会用（浏览器方案，备选），不装也能 fetch/prepare
+playwright>=1.45

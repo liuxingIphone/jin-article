@@ -12,7 +12,7 @@
 | 纳入文件 | `微信文章还原方案.html`、`wx2html.py`、`添加文章.command`、`tools/*.py` |
 | 未纳入 | `articles/`（抓取结果）、`assets/`（图片）、运行缓存 |
 
-2026-12-08 转移完成后，上述 9 个实现文件已从原路径移入系统废纸篓，本目录是这些代码的唯一留存副本。原项目仅保留数据与产物（`articles.json`、`index.html`、`articles/`）。
+2026-12-08 转移完成后，上述 9 个实现文件已从原路径移入系统废纸篓；**2026-12-09 原项目目录已整体删除**（备份在 `/Users/00393998/Documents/WorkBuddy/.workbuddy/backups/temp-dirs-cleanup-2026-12-09/`）。本目录是这些代码的唯一留存副本。
 
 ## 核心原理
 

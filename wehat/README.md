@@ -9,7 +9,7 @@
 - `md/天玑全集/天机奇谈/`
 - `md/天玑全集/生玑伯伯/`
 - `md/猫笔刀/`
-- `html/金渐成/`：抓取产出的 HTML 归档目录，左目录 + 右正文/评论的分栏版式（排版待办）；对应的 Markdown 仍写入 `md/天玑全集/金渐成/`
+- `html/金渐成/`：抓取产出的 HTML 归档目录。`index.html` 左侧目录、右侧 iframe 加载文章页；排版为一套固定模板（`template/` + `assets/`），改版只动模板与 CSS。对应的 Markdown 仍写入 `md/天玑全集/金渐成/`，md 纯文本不插图，**只有 HTML 含图像**（头像放在 `assets/`，用相对路径引用）
 - `pdf/`：后续手动导出 PDF 的保存目录（当前基线没有 PDF）
 - `tool/`：文章采集与还原的实现方式（见下方「实现方式」），仅存代码与说明，不含登录凭据
 
@@ -62,9 +62,9 @@ Markdown 中的图片链接沿用原始文件；网站生成的 WebP 图片、As
 文章采集与还原的两套实现方式分开放置，均只含代码与说明文档，不含任何登录凭据、Cookie 或浏览器配置：
 
 - `tool/截图读取/`：以**长截图**为评论区的唯一结构来源，配合文章链接还原正文。本地实现来自 `公众号HTML归档` 项目，核心规格为 `微信文章还原方案.html`，脚本为 `wx2html.py` 与 `tools/*.py`。不依赖网络抓包或客户端登录态。
-- `tool/网络抓包/`：用 **mitmproxy 抓包**截获微信客户端打开文章时 URL 自带的 `key` / `pass_ticket` / `uin`，再调评论接口 `appmsg_comment` 抓取。本地实现来自 `微信评论按需抓取` 项目，主脚本 `fetch_comments.py`、抓包提取器 `capture_addon.py`。登录态按 `__biz` 隔离、有有效期，凭据文件不随本仓库分发。
+- `tool/网络抓包/`：用 **mitmproxy 抓包**截获微信客户端打开文章时 URL 自带的 `key` / `pass_ticket` / `uin`，再调评论接口 `appmsg_comment` 抓取。原实现来自 `微信评论按需抓取` 项目，主脚本 `fetch_comments.py`、抓包提取器 `capture_addon.py`、归档生成器 `generate_archive.py`。2026-12-09 就地升级为可运行版本，可直接运行；登录态按 `__biz` 隔离、有有效期，凭据文件不随本仓库分发。
 
-两套方式的区别与选用见 [`tool/README.md`](./tool/README.md)。各子目录的 `README.md` 均注明原始项目路径与来源。
+两套方式的原理与选用见 [`tool/README.md`](./tool/README.md)；网络抓包的完整用法见 [`tool/网络抓包/README.md`](./tool/网络抓包/README.md)。各实现均注明原始项目路径与来源。
 
 ## 来源与权属
 
