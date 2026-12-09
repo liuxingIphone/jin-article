@@ -29,23 +29,55 @@ const ARTICLES = [
 ];
 const toc = document.getElementById('toc');
 const viewer = document.getElementById('viewer');
-const groups = {};
+
+// 按 年 → 年月 两级分组：年份可展开/收起，月份只分组不折叠
+const tree = {};
 ARTICLES.forEach(a => {
-  const g = a.date.slice(0, 7);
-  (groups[g] = groups[g] || []).push(a);
+  const y = a.date.slice(0, 4);
+  const ym = a.date.slice(0, 7);
+  const year = (tree[y] = tree[y] || { months: {}, count: 0 });
+  year.count++;
+  (year.months[ym] = year.months[ym] || []).push(a);
 });
-Object.keys(groups).sort().reverse().forEach(g => {
-  const h = document.createElement('div');
-  h.className = 'grp'; h.textContent = g; toc.appendChild(h);
-  groups[g].sort((x, y) => y.date.localeCompare(x.date)).forEach(a => {
-    const link = document.createElement('a');
-    link.href = a.file;
-    link.innerHTML = a.title.replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'})[c]) + '<span class="d">' + a.date + '</span>';
-    link.onclick = e => { e.preventDefault(); open(a.file, link); };
-    link.dataset.file = a.file;
-    toc.appendChild(link);
+
+Object.keys(tree).sort().reverse().forEach(y => {
+  const year = tree[y];
+  const box = document.createElement('div');
+  box.className = 'year';
+
+  const head = document.createElement('div');
+  head.className = 'year-head';
+  head.innerHTML = '<span class="arrow"></span>' + y + ' 年<span class="cnt">' + year.count + ' 篇</span>';
+  head.onclick = () => box.classList.toggle('collapsed');
+  box.appendChild(head);
+
+  const monthsBox = document.createElement('div');
+  monthsBox.className = 'months';
+  Object.keys(year.months).sort().reverse().forEach(ym => {
+    const items = year.months[ym].sort((x, z) => z.date.localeCompare(x.date));
+    const month = document.createElement('div');
+    month.className = 'month';
+
+    const label = document.createElement('div');
+    label.className = 'month-head';
+    label.title = ym;
+    label.innerHTML = ym.slice(5) + ' 月<span class="cnt">' + items.length + ' 篇</span>';
+    month.appendChild(label);
+
+    items.forEach(a => {
+      const link = document.createElement('a');
+      link.href = a.file;
+      link.innerHTML = a.title.replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'})[c]) + '<span class="d">' + a.date + '</span>';
+      link.onclick = e => { e.preventDefault(); open(a.file, link); };
+      link.dataset.file = a.file;
+      month.appendChild(link);
+    });
+    monthsBox.appendChild(month);
   });
+  box.appendChild(monthsBox);
+  toc.appendChild(box);
 });
+
 function open(file, link) {
   viewer.src = file;
   document.querySelectorAll('.sidebar a').forEach(a => a.classList.remove('active'));

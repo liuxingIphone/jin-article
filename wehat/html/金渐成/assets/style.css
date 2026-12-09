@@ -3,8 +3,6 @@
 *{box-sizing:border-box}
 html,body{margin:0;padding:0;background:var(--bg)}
 body{font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;color:var(--fg);-webkit-font-smoothing:antialiased}
-.topbar{max-width:677px;margin:0 auto;padding:14px 24px 0}
-.topbar a{font-size:13px;color:var(--link);text-decoration:none}
 .page{max-width:677px;margin:0 auto;padding:20px 24px 80px}
 .article-title{margin:0 0 14px;font-size:22px;line-height:1.4;font-weight:700;color:#1a1a1a;word-break:break-word}
 .article-meta{font-size:14px;color:var(--fg-sub);margin:0 0 6px}
@@ -27,4 +25,4 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue","PingFang SC"
 .cm-badge{font-size:12px;color:var(--green)}
 .cm-time{font-size:12px;color:#b2b2b2}
 .cm-text{font-size:15px;line-height:1.7;word-break:break-word}
-@media(max-width:760px){.page,.topbar{padding-left:18px;padding-right:18px}.cm-reply{margin-left:12px}}
+@media(max-width:760px){.page{padding-left:18px;padding-right:18px}.cm-reply{margin-left:12px}}
