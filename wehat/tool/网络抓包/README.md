@@ -21,6 +21,8 @@ python3 generate_archive.py comments/<快照>.json <发布日期> "https://mp.we
 # 也可显式指定展示用短链：... "<长链接>" --short-url "https://mp.weixin.qq.com/s/xxxx"
 # → wehat/md/天玑全集/金渐成/[日期]标题.md（纯文本无图）
 # → wehat/html/金渐成/日期_标题.html（固定模板 + 相对路径头像，自动更新 index.html 目录）
+# 归档成功后会自动把正文添加到腾讯文档《2026年》（只添加不修改，按日期_标题去重）；
+# 不想同步加 --no-doc（wxrun.py 也支持该开关）
 ```
 
 > **环境**：本目录自带 `.venv`（用 Homebrew Python 3.13 创建，依赖已装齐）。用前 `source .venv/bin/activate` 激活即可，脚本一律用 `python3` 调用。不要用 `.venv/bin/python3 脚本.py` 的直接形式——脚本靠 PATH 找 `mitmdump`，不激活会找不到。`.venv/` 已 gitignore，换机重建：`/opt/homebrew/bin/python3 -m venv .venv && .venv/bin/pip install -r requirements.txt`。

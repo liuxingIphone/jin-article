@@ -31,6 +31,8 @@ from urllib.parse import parse_qs, urlencode, urlparse
 from bs4 import BeautifulSoup
 
 BASE = Path(__file__).resolve().parents[2]          # wehat/（脚本在 wehat/tool/网络抓包/）
+TOOLS = BASE / "tool" / "截图读取" / "tools"        # 共用的腾讯文档同步脚本所在目录
+sys.path.insert(0, str(TOOLS))
 MD_DIR = BASE / "md" / "天玑全集" / "金渐成"
 HTML_DIR = BASE / "html" / "金渐成"
 TPL_DIR = HTML_DIR / "template"
@@ -131,7 +133,7 @@ def write_index(articles):
     INDEX_OUT.write_text(fill(INDEX_TPL, {"ARTICLES": art_list_js}), encoding="utf-8")
 
 
-def generate(snap_path, date_str, clean_url, title=None):
+def generate(snap_path, date_str, clean_url, title=None, no_doc=False):
     clean_url = sanitize_url(clean_url)   # 兜底：无论传进来什么，凭据都不会落盘
     d = json.load(open(snap_path, encoding="utf-8"))
     art = d["article"]
@@ -196,6 +198,16 @@ def generate(snap_path, date_str, clean_url, title=None):
     print("INDEX  :", INDEX_OUT)
     print("正文:", len(body_md), "字 | 评论/回复:", len(comments) + sum(len(c.get('replies', [])) for c in comments))
 
+    # 把正文添加到腾讯文档《2026年》（只添加、不修改；失败不影响归档）
+    if not no_doc:
+        try:
+            import sync_tencent_doc
+            doc_res = sync_tencent_doc.sync(title, date_str, clean_url, paras)
+            if doc_res.get('reason'):
+                print("腾讯文档:", doc_res['reason'])
+        except Exception as e:
+            print("腾讯文档: 同步失败（不影响归档）:", str(e)[:200])
+
 
 if __name__ == "__main__":
     argv = sys.argv[1:]
@@ -208,7 +220,11 @@ if __name__ == "__main__":
         i = argv.index("--short-url")
         short_url = argv[i + 1] if i + 1 < len(argv) else None
         del argv[i:i + 2]
+    no_doc = "--no-doc" in argv
+    if no_doc:
+        argv.remove("--no-doc")
     if len(argv) < 3:
         print(__doc__)
         sys.exit(1)
-    generate(argv[0], argv[1], short_url or argv[2], argv[3] if len(argv) > 3 else None)
+    generate(argv[0], argv[1], short_url or argv[2], argv[3] if len(argv) > 3 else None,
+             no_doc=no_doc)

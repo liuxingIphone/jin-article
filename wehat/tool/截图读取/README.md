@@ -29,6 +29,7 @@ cd /Users/00393998/Desktop/jin-article/wehat/tool/截图读取
 | 参数 | 作用 |
 |---|---|
 | `--no-archive` | 只出稿到 `out/`，不写归档 |
+| `--no-doc` | 不同步到腾讯文档《2026年》（默认归档成功后自动同步） |
 | `--no-snapshot` | 只出稿，不写 `comments/` 快照（试跑/核对时用，不动留档数据） |
 | `--keep-shot` / `--keep-pdf` | 把原始材料一并存进 `comments/`（默认只存 json/md 快照） |
 | `--title/--author/--date` | 覆盖从链接里取的字段 |
@@ -51,6 +52,17 @@ cd /Users/00393998/Desktop/jin-article/wehat/tool/截图读取
 
 归档**同名直接覆盖**：同一篇跑多少次，落盘都只有一份 md + 一份 html + 一个头像目录，
 `index.html` 按文件名 upsert，不会重复追加条目。
+
+**同步腾讯文档**：归档成功后，自动把文章**正文**添加到腾讯文档《2026年》金渐成全集
+（https://docs.qq.com/doc/DT2pZTFNycU1SRm91 ）。只添加、不修改：按「日期_标题」查，已存在就跳过，
+不存在就追加到末尾（h3 三级标题 + 正文，格式与现有文章一致；原文地址只写短链）。
+同步由 `tools/sync_tencent_doc.py` 完成，调用本机 tencent-docs 插件（自动取最新版，版本升级不断链）；
+网络失败只提示、不阻断归档。加 `--no-doc` 可关闭。单独运行：
+
+```
+python3 tools/sync_tencent_doc.py --meta out/<日期_标题>/meta.json
+python3 tools/sync_tencent_doc.py --title "药不能停~" --date 2026-12-11 --url "https://mp.weixin.qq.com/s/xxx" --paragraphs-file paras.json
+```
 
 正文没取到（风控/失效）不中断，提示后继续只出留言区；只想出留言区可省掉 `--url`。
 

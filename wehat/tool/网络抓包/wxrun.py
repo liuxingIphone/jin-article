@@ -98,7 +98,8 @@ def fetch(url: str):
     return m.group(1) if m else None
 
 
-def archive(snap: str, url: str, date: str | None, title: str | None, short: str | None = None):
+def archive(snap: str, url: str, date: str | None, title: str | None, short: str | None = None,
+            no_doc: bool = False):
     data = json.load(open(snap, encoding="utf-8"))
     art = data.get("article", {})
     if not date:
@@ -111,6 +112,8 @@ def archive(snap: str, url: str, date: str | None, title: str | None, short: str
         cmd += ["--short-url", short]
     if title:
         cmd.append(title)
+    if no_doc:
+        cmd.append("--no-doc")
     r = subprocess.run(cmd, cwd=str(HERE), capture_output=True, text=True)
     sys.stdout.write(r.stdout or "")
     sys.stderr.write(r.stderr or "")
@@ -126,6 +129,7 @@ def main() -> int:
     ap.add_argument("--with-prepare", action="store_true", help="登录态失效时，就地跑 prepare（交互式）")
     ap.add_argument("--skip-auth", action="store_true", help="跳过登录态检查，直接抓")
     ap.add_argument("--short-url", help="归档里显示的原文短链（不给则自动从抓取链接脱敏）")
+    ap.add_argument("--no-doc", action="store_true", help="不同步到腾讯文档《2026年》（默认同步）")
     args = ap.parse_args()
 
     url = args.url or input("粘贴文章链接：").strip()
@@ -145,7 +149,7 @@ def main() -> int:
         print("  若已是完整链接仍失败：多半是登录态过期，重跑 prepare。", file=sys.stderr)
         return 1
 
-    if not archive(snap, url, args.date, args.title, args.short_url):
+    if not archive(snap, url, args.date, args.title, args.short_url, args.no_doc):
         print("\n✗ 归档失败。", file=sys.stderr)
         return 1
 

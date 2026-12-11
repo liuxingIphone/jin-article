@@ -18,6 +18,7 @@ import archive
 import fetch_body
 import parse_comments
 import render_comments
+import sync_tencent_doc
 
 
 def safe_name(s, limit=60):
@@ -53,7 +54,7 @@ def fetch_meta(url, title='', author='', date='', verbose=True):
 
 def emit(meta, data, slug, out_dir, here, html_dir, assets_dir,
          source_path=None, keep_source=False, no_archive=False, verbose=True,
-         write_snapshot=True):
+         write_snapshot=True, no_doc=False):
     """写正文/留言/元数据 → 复制样式与固定头像 → 渲染 → 存快照 → 归档。
 
     here       —— 入口脚本所在目录（截图读取/），快照写它的 comments/
@@ -104,6 +105,17 @@ def emit(meta, data, slug, out_dir, here, html_dir, assets_dir,
     if not no_archive:
         res = archive.archive(meta, data, slug, str(out_dir))
 
+    # 归档成功后，把正文添加到腾讯文档《2026年》（只添加、不修改；失败不影响归档）
+    doc_res = None
+    if res and res.get('ok') and not no_doc:
+        if verbose:
+            print('  同步腾讯文档...')
+        doc_res = sync_tencent_doc.sync(
+            meta.get('title') or '', meta.get('date') or '',
+            meta.get('url') or '', meta.get('paragraphs') or [])
+        if verbose and doc_res and doc_res.get('reason'):
+            print('     %s' % doc_res['reason'])
+
     if verbose:
         print('\n完成：留言 %d 条（主评 %d / 回复 %d）' % (r['total'], r['main'], r['rep']))
         print('  整篇      %s' % r['page'])
@@ -120,5 +132,5 @@ def emit(meta, data, slug, out_dir, here, html_dir, assets_dir,
             print('  归档 md   %s' % res['md'])
             print('  归档 html %s' % res['html'])
             print('  头像 %d 张 → %s' % (res['avatars'], res['avatar_dir']))
-    return dict(render=r, archive=res,
+    return dict(render=r, archive=res, tencent_doc=doc_res,
                 snapshot=str(snap_dir / stem) if (stem and write_snapshot) else '')

@@ -155,6 +155,7 @@ def main():
     ap.add_argument('--author', default='', help='署名，缺省用链接里的')
     ap.add_argument('--date', default='', help='日期，缺省用链接里的')
     ap.add_argument('--no-archive', action='store_true', help='只出稿，不写进 wehat 归档')
+    ap.add_argument('--no-doc', action='store_true', help='不同步到腾讯文档《2026年》（默认同步）')
     ap.add_argument('--no-snapshot', action='store_true', help='只出稿，不写 comments/ 快照（试跑用）')
     ap.add_argument('--keep-pdf', action='store_true', help='把原 PDF 一并存进 comments/')
     a = ap.parse_args()
@@ -231,7 +232,7 @@ def main():
     print('[5/5] 出稿 / 归档')
     pipeline.emit(meta, data, slug, out_dir, HERE, HTML_DIR, HERE / 'assets',
                   source_path=pdf, keep_source=a.keep_pdf, no_archive=a.no_archive,
-                  write_snapshot=not a.no_snapshot)
+                  write_snapshot=not a.no_snapshot, no_doc=a.no_doc)
 
 
 if __name__ == '__main__':
