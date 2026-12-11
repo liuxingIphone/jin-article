@@ -50,6 +50,14 @@ def _ct_to_date(ct: str) -> str:
         return ''
 
 
+def _ct_to_datetime(ct: str) -> str:
+    """文章的完整发布时间，秒级。PDF 链的评论时间下界要用，避免估到发布之前。"""
+    try:
+        return datetime.fromtimestamp(int(ct)).strftime('%Y-%m-%d %H:%M:%S')
+    except Exception:
+        return ''
+
+
 BLOCK_TAGS = {'p', 'section', 'div', 'li', 'blockquote', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'tr'}
 
 
@@ -109,13 +117,15 @@ def fetch(url: str, timeout: int = 20, retries: int = 3) -> dict:
 
     title = _var(html, 'msg_title') or (soup.title.get_text(strip=True) if soup.title else '')
     author = _var(html, 'nickname')
-    date = _ct_to_date(_var(html, 'ct'))
+    ct = _var(html, 'ct')
+    date = _ct_to_date(ct)
+    publish_at = _ct_to_datetime(ct)
     real_author = _var(html, 'author')
 
     body_html = content.decode_contents().strip()
     paras = _paragraphs(content)
     return dict(title=title, author=author, real_author=real_author, date=date,
-                body_html=body_html, paragraphs=paras)
+                publish_at=publish_at, body_html=body_html, paragraphs=paras)
 
 
 def to_markdown(meta: dict) -> str:

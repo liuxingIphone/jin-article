@@ -1,0 +1,124 @@
+# -*- coding: utf-8 -*-
+"""两条入口共用的尾段：链接取正文、出稿、快照、归档。
+
+截图链（run.py）和 PDF 链（run_pdf.py）只在「留言区怎么来」上不同：
+  - 截图：单张长图直接 OCR
+  - PDF ：先渲染 300DPI → 找留言页 → 拼长图 → 标定 → OCR → 行校正
+拿到 data 之后的所有事情（正文、出稿、快照、归档）完全一样，都走这里，
+避免两份入口各写一套、改一处漏一处。
+"""
+import json
+import os
+import re
+import shutil
+import time
+from pathlib import Path
+
+import archive
+import fetch_body
+import parse_comments
+import render_comments
+
+
+def safe_name(s, limit=60):
+    s = re.sub(r'[\\/:*?"<>|]+', '_', s or '').strip()
+    return (s[:limit] or 'untitled')
+
+
+def fetch_meta(url, title='', author='', date='', verbose=True):
+    """正文只从链接取。取不到不中断，返回空正文的 meta（可只出留言区）。"""
+    meta = dict(title=title, author=author, date=date, url=url, publish_at='',
+                body_html='', paragraphs=[])
+    if url:
+        if verbose:
+            print('取正文：%s' % url)
+        try:
+            got = fetch_body.fetch(url)
+            meta.update(title=title or got['title'], author=author or got['author'],
+                        date=date or got['date'], publish_at=got.get('publish_at', ''),
+                        body_html=got['body_html'],
+                        paragraphs=got['paragraphs'], url=url)
+            if verbose:
+                print('      %s | %s %s | %d 段 %d 字'
+                      % (meta['title'], meta['author'], meta['date'],
+                         len(got['paragraphs']), sum(len(p) for p in got['paragraphs'])))
+        except SystemExit as e:
+            if verbose:
+                print('      正文没取到：%s' % e)
+                print('      继续跑留言区（正文留空）')
+    elif verbose:
+        print('未给链接，正文留空（只出留言区）')
+    return meta
+
+
+def emit(meta, data, slug, out_dir, here, html_dir, assets_dir,
+         source_path=None, keep_source=False, no_archive=False, verbose=True,
+         write_snapshot=True):
+    """写正文/留言/元数据 → 复制样式与固定头像 → 渲染 → 存快照 → 归档。
+
+    here       —— 入口脚本所在目录（截图读取/），快照写它的 comments/
+    html_dir   —— wehat/html/金渐成
+    assets_dir —— 入口自带的 assets/（归档目录缺文件时回退用）
+    source_path—— 原始输入（截图或 PDF），keep_source 时才存进快照
+    """
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    if meta.get('body_html'):
+        (out_dir / 'body.html').write_text(meta['body_html'], encoding='utf-8')
+        (out_dir / 'body.md').write_text(fetch_body.to_markdown(meta), encoding='utf-8')
+    (out_dir / 'comments.json').write_text(
+        json.dumps(data, ensure_ascii=False, indent=1), encoding='utf-8')
+    (out_dir / 'comments.md').write_text(
+        parse_comments.to_markdown(data), encoding='utf-8')
+    (out_dir / 'meta.json').write_text(
+        json.dumps({k: meta.get(k) for k in ('title', 'author', 'date', 'url', 'paragraphs')},
+                   ensure_ascii=False, indent=1), encoding='utf-8')
+
+    dst_assets = out_dir / 'assets'
+    dst_assets.mkdir(parents=True, exist_ok=True)
+    for name in ('style.css', 'author_avatar.jpg', 'default_avatar.svg'):
+        src = html_dir / 'assets' / name
+        if not src.exists():
+            src = assets_dir / name
+        if src.exists():
+            shutil.copy2(src, dst_assets / name)
+
+    r = render_comments.render(meta, data, str(out_dir))
+
+    # 原始快照：与网络抓包 comments/ 同规格；按文章名覆盖，同一篇只留最新
+    snap_dir = Path(here) / 'comments'
+    stem = slug if meta.get('title') else ''
+    if stem and write_snapshot:
+        snap_dir.mkdir(parents=True, exist_ok=True)
+        snap = dict(data, fetched_at=time.strftime('%Y-%m-%d %H:%M:%S'),
+                    input_kind=Path(source_path).suffix.lower() if source_path else '')
+        (snap_dir / (stem + '.json')).write_text(
+            json.dumps(snap, ensure_ascii=False, indent=1), encoding='utf-8')
+        shutil.copy2(out_dir / 'comments.md', snap_dir / (stem + '.md'))
+        if keep_source and source_path and os.path.exists(source_path):
+            ext = os.path.splitext(source_path)[1].lower()
+            shutil.copy2(source_path, snap_dir / (stem + ext))
+
+    res = None
+    if not no_archive:
+        res = archive.archive(meta, data, slug, str(out_dir))
+
+    if verbose:
+        print('\n完成：留言 %d 条（主评 %d / 回复 %d）' % (r['total'], r['main'], r['rep']))
+        print('  整篇      %s' % r['page'])
+        print('  只留言区  %s' % r['comments_only'])
+        print('  快照      %s' % ((snap_dir / stem) if (stem and write_snapshot)
+                                  else '未写（--no-snapshot 或没拿到标题）'))
+        if res is None:
+            print('  （--no-archive，未写入归档）')
+        elif not res.get('ok'):
+            print('  归档失败：%s' % res['reason'])
+        else:
+            if res.get('overwritten'):
+                print('  归档覆盖 %s' % '、'.join(res['overwritten']))
+            print('  归档 md   %s' % res['md'])
+            print('  归档 html %s' % res['html'])
+            print('  头像 %d 张 → %s' % (res['avatars'], res['avatar_dir']))
+    return dict(render=r, archive=res,
+                snapshot=str(snap_dir / stem) if (stem and write_snapshot) else '')

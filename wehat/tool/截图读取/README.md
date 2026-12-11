@@ -1,28 +1,60 @@
-# 截图读取：链接取正文 + 截图读留言区
+# 截图读取：链接取正文 + 截图/PDF 读留言区
 
-输入**一条文章链接 + 一张留言区完整长截图**，出静态页并**直接写进 wehat 归档**（和「网络抓包」同一套落盘位置与目录清单）。
-两条链各管各的：**正文只从链接取**，**留言区只从截图取**，谁也不替谁。
+输入**一条文章链接 + 一份留言区材料**，出静态页并**直接写进 wehat 归档**（和「网络抓包」同一套落盘位置与目录清单）。
+两条链各管各的：**正文只从链接取**，**留言区只从截图/PDF 取**，谁也不替谁。
 
-## 一条命令
+## 两个入口
+
+留言区材料有两种形态，**入口分开、尾段共用**：
+
+| 材料 | 入口 | 命令 |
+|---|---|---|
+| 手机长截图 | `run.py` | `python3 run.py --url "链接" --shot ~/Downloads/IMG_3337.JPG` |
+| PDF（文章+留言的截图导出） | `run_pdf.py` | `python3 run_pdf.py --url "链接" --pdf ~/Downloads/文章.pdf` |
+
+为什么分开：截图是**单张长图**，直接分块 OCR 即可；PDF 是**分页的截图导出**，
+要先 300DPI 渲染、找到「留言 N」那页、裁掉正文、拼成长图，再按 PDF 的列距标定，
+还要修被 OCR 拆散的「昵称 / 地区+时间」行——这些前置步骤截图链完全没有。
+拿到结构化留言后，**出稿 / 快照 / 归档全走 `tools/pipeline.py`**，两个入口共用一份，
+改一处两边都生效，不会出现两套模板、两套落盘逻辑。
 
 ```bash
 cd /Users/00393998/Desktop/jin-article/wehat/tool/网络抓包 && source .venv/bin/activate
 cd /Users/00393998/Desktop/jin-article/wehat/tool/截图读取
-python3 run.py --url "https://mp.weixin.qq.com/s/xxxx" --shot ~/Downloads/IMG_3337.JPG
+# 截图 或 PDF，二选一
 ```
+
+**通用参数**（两个入口都有）
 
 | 参数 | 作用 |
 |---|---|
 | `--no-archive` | 只出稿到 `out/`，不写归档 |
-| `--keep-shot` | 把原截图一并存进 `comments/`（默认不存，只存 json/md 快照） |
+| `--no-snapshot` | 只出稿，不写 `comments/` 快照（试跑/核对时用，不动留档数据） |
+| `--keep-shot` / `--keep-pdf` | 把原始材料一并存进 `comments/`（默认只存 json/md 快照） |
 | `--title/--author/--date` | 覆盖从链接里取的字段 |
+
+**PDF 专属参数**（`run_pdf.py`）
+
+| 参数 | 默认 | 作用 |
+|---|---|---|
+| `--dpi` | 300 | 渲染精度。150 会漏整行（实测「波澜 北京 5小时前」消失），别降 |
+| `--render-tool` | 自动探测 | PDF→PNG 渲染脚本；也可设环境变量 `WORKBUDDY_PDF_RENDER` |
+| `--lead` | 60 | 从「留言 N」标题上方多少像素开始拼图。改了会挪 Vision 分块边界，个别字识别结果会变 |
+| `--left-crop` | 160 | 左侧裁掉的像素（2479px 宽、300DPI 实测值） |
+| `--main-x` | 335 | 主评/回复的分栏 x 阈值 |
+| `--reply-av-x` | `270,345` | 读者回复头像的 x 区间 |
+| `--reply-av-min` | 50 | 回复头像最小直径 |
+| `--anchor-h` | `60,104` | 头像锚点高度区间（按 300DPI 实测） |
+
+换一份不同版式的 PDF 时先只调 `--left-crop / --main-x / --reply-av-x` 三个，其余一般不动。
+渲染页和 OCR 行都按文件时间缓存在 `.cache/pdf/`，重跑不重复渲染。
 
 归档**同名直接覆盖**：同一篇跑多少次，落盘都只有一份 md + 一份 html + 一个头像目录，
 `index.html` 按文件名 upsert，不会重复追加条目。
 
 正文没取到（风控/失效）不中断，提示后继续只出留言区；只想出留言区可省掉 `--url`。
 
-不想开终端就双击 `一键截图读取.command`：它会问一句链接、再让你把截图拖进来，然后跑同一条链路（默认写进归档）。
+不想开终端就双击 `一键截图读取.command`（截图）或 `一键PDF读取.command`（PDF）：问一句链接、再让你把材料拖进来，然后跑对应链路（默认写进归档）。
 
 ## 产物
 
@@ -50,14 +82,33 @@ python3 run.py --url "https://mp.weixin.qq.com/s/xxxx" --shot ~/Downloads/IMG_33
 | `wehat/html/金渐成/assets/avatars/<日期>/mNN.jpg` | 读者头像，**按日期分目录**（`rNN_MM.jpg` 为回复头像） |
 | `wehat/html/金渐成/index.html` | `ARTICLES` 按文件名 upsert，重跑不重复 |
 
-## 五步链路
+## 链路：入口各走前两步，后面共用
+
+**共用尾段**（`tools/pipeline.py` 串起来，两个入口只调它）：
 
 1. **正文** `tools/fetch_body.py` — 带微信 UA 请求链接，取 `js_content`，只删脚本/广告块，不重排。被风控时退避重试 3 次。
 2. **OCR** `tools/ocr_image.py` + `ocr_lines.swift` — 整图直送 Vision 会返回 0 行（长宽比太极端），切成 2500px 高、步进 2300 的块，逐块识别再按 y 归并。
 3. **留言区** `tools/parse_comments.py` — 用左侧头像锚点切条，行首 x 判主评/回复，行聚类拆昵称/地区/时间/点赞，同时把每个读者头像裁成 96×96。
-4. **时间** `tools/time_fix.py` — 截图只有「6小时前」，换成和现有 md 一致的 `2026-12-07 09:08:48` 格式：抓包快照里有同篇真值就按「昵称+正文」匹配取真值（`time_source=api`），没有就用截图文件时间倒推（`est`，±30 分钟）。html 仍显示相对时间，微信原生就那样。
+4. **时间** `tools/time_fix.py` — 截图只有「6小时前」，换成和现有 md 一致的 `2026-12-07 09:08:48` 格式：抓包快照里有同篇真值就按「昵称+正文」匹配取真值（`time_source=api`），没有就用材料文件时间倒推（`est`，±30 分钟），**早于文章发布时间的夹回发布时间**。html 仍显示相对时间，微信原生就那样。
 5. **出稿** `tools/render_comments.py` — 套 `wehat/html/金渐成/template/article.html` + `assets/style.css`，和抓包链产出**同一套 `cm-*` 标记**。
 6. **归档** `tools/archive.py` — 覆盖页面、覆盖头像目录、写 md、按文件名 upsert `index.html` 条目。链接脱敏与清单逻辑直接 `import` 抓包那边的 `generate_archive`，不另写一套。
+
+**PDF 入口额外做的前置步骤**（`run_pdf.py`，截图链跳过）：
+
+- 300DPI 逐页渲染 → 逐页 OCR 找「留言 N」标题页（只用于定位）
+- 从标题上方 `--lead` 像素起拼到最后一页 → **在拼好的长图上整图 OCR**（不能拿逐页 OCR 的行拼，Vision 分块边界会变，识别结果跟着变）
+- 左裁 → 把被 OCR 拆散的「地区+时间」碎片并回昵称行 → 作者回复的绿色小图标把 x 顶到主评列时推回回复列
+- 传 PDF 实测标定参数给 `parse_comments.parse`（`calib` / `main_x` / `reply_av_x` 等，默认值保持截图链的原始行为不变）
+
+### 文件分工
+
+```
+run.py              截图入口：长图 → OCR → 出稿
+run_pdf.py          PDF 入口：渲染/拼图/校正 → 走同一条尾段
+tools/pipeline.py   共用：取正文、出稿、快照、归档
+tools/parse_comments.py  共用：留言结构化 + 头像裁切（PDF 参数可选）
+tools/fetch_body.py / ocr_image.py / time_fix.py / render_comments.py / archive.py  共用
+```
 
 ## 硬规则
 

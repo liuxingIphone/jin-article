@@ -46,23 +46,36 @@ def strip_emoji(t):
 
 
 # ---------------- 0. 几何标定 ----------------
-def calibrate(img_path):
+def calibrate(img_path, h_range=None, mask_kind='sat', band_frac=0.14, scan_frac=0.125):
+    """h_range / mask_kind / band_frac / scan_frac：PDF 渲染页的头像比手机长截图短得多、
+    也靠右，默认按 H 比例卡高度、按饱和度找头像时会漏。调用方可按图现场标定。"""
     im = Image.open(img_path).convert('RGB')
     W, H = im.size
+    h_lo, h_hi = h_range or (int(H * 0.0016), int(H * 0.0045))
 
     # 头像列：左边缘一条竖带。彩/暗都能命中，浅灰默认头像靠暗度兜住
-    band_w = max(120, int(W * 0.14))
+    band_w = max(120, int(W * band_frac))
     strip = im.crop((0, 0, band_w, H))
-    R, G, B = strip.split()
-    mx = ImageChops.lighter(ImageChops.lighter(R, G), B)
-    mn = ImageChops.darker(ImageChops.darker(R, G), B)
-    mask = ImageChops.lighter(
-        ImageChops.subtract(mx, mn).point(lambda v: 255 if v > 45 else 0),
-        ImageChops.invert(mx).point(lambda v: 255 if v > 60 else 0))
+    if mask_kind == 'ink':                 # PDF 白底渲染：非白即头像，不看饱和度
+        src = strip.load()
+        mask = Image.new('L', strip.size, 0)
+        mp = mask.load()
+        for yy in range(strip.height):
+            for xx in range(strip.width):
+                r, g, b = src[xx, yy]
+                if r <= 238 or g <= 238 or b <= 238:
+                    mp[xx, yy] = 255
+    else:
+        R, G, B = strip.split()
+        mx = ImageChops.lighter(ImageChops.lighter(R, G), B)
+        mn = ImageChops.darker(ImageChops.darker(R, G), B)
+        mask = ImageChops.lighter(
+            ImageChops.subtract(mx, mn).point(lambda v: 255 if v > 45 else 0),
+            ImageChops.invert(mx).point(lambda v: 255 if v > 60 else 0))
     px = mask.load()
     mw, mh = mask.size
 
-    scan_x = int(W * 0.125)          # 只认这一列，避开正文文字
+    scan_x = int(W * scan_frac)      # 只认这一列，避开正文文字
     rowink = [any(px[x, y] for x in range(0, scan_x)) for y in range(mh)]
     runs, st = [], None
     for y in range(mh):
@@ -84,7 +97,7 @@ def calibrate(img_path):
 
     av = []
     for y0, y1 in joined:
-        if not (int(H * 0.0016) <= y1 - y0 <= int(H * 0.0045)):
+        if not (h_lo <= y1 - y0 <= h_hi):
             continue
         xs = [x for y in range(y0, y1 + 1, 3) for x in range(0, band_w) if px[x, y]]
         if not xs:
@@ -247,13 +260,14 @@ def split_reply_to(text):
     return '', text
 
 
-def cut_reply_avatar(im, W, y, out_path, size=96):
+def cut_reply_avatar(im, W, y, out_path, size=96, x_range=None, min_d=None):
     """回复行左侧的小头像（缩进后约在 x=0.14~0.20W）。
 
     只用高度定尺寸、只用左边缘定中心：这个窗口上方可能压着上一行的文字尾巴，
     按外接框宽高算会把头像裁小。头像左边缘一定干净（文字都在右边）。
+    PDF 渲染图的列距和手机截图不同，x_range/min_d 供调用方现场标定。
     """
-    x0, x1 = int(W * 0.135), int(W * 0.205)
+    x0, x1 = x_range or (int(W * 0.135), int(W * 0.205))
     y0, y1 = max(0, int(y)), min(im.size[1], int(y) + 80)
     sub = im.crop((x0, y0, x1, y1)).convert('RGB')
     px = sub.load()
@@ -268,9 +282,9 @@ def cut_reply_avatar(im, W, y, out_path, size=96):
     if not xs:
         return None
     bh = max(ys) - min(ys) + 1
-    if bh < W * 0.02:                    # 只是一行文字，不是头像
+    if bh < (min_d or int(W * 0.02)) * 0.6:   # 只是一行文字，不是头像
         return None
-    d = max(bh, int(W * 0.052))          # 浅色头像会被低估，给个下限
+    d = max(bh, min_d or int(W * 0.052))      # 浅色头像会被低估，给个下限
     left = min(xs) + x0
     cx = left + bh / 2
     cy = (min(ys) + max(ys)) / 2 + y0
@@ -302,19 +316,32 @@ def clean_text(t):
 
 
 def cut_avatar(im, av, out_path, size=96):
-    """按锚点外接框裁圆形头像，正方形裁切后由 CSS 做圆形。"""
+    """按锚点外接框裁圆形头像，正方形裁切后由 CSS 做圆形。
+
+    头像本身是正方形；外接框宽度若明显大于高度，是右侧昵称被扫进来了
+    （PDF 白底图用「非白即头像」标定时常见），此时以高度为准、左边缘对齐，
+    否则裁切框会偏大偏右。手机截图上宽高接近，行为不变。
+    """
     W, H = im.size
-    d = max(av['x1'] - av['x0'], 60)
-    cx = (av['x0'] + av['x1']) / 2
+    w, h = av['x1'] - av['x0'], av['y1'] - av['y0']
+    wide = w > h * 1.25                     # 宽度异常 → 右侧混入昵称，按高度取
+    if wide:
+        d = max(h, 60)
+        cx = av['x0'] + d / 2
+    else:
+        d = max(w, 60)
+        cx = (av['x0'] + av['x1']) / 2
     cy = (av['y0'] + av['y1']) / 2
-    d = int(d * 0.94)                       # 略收，避免带进背景边
+    if not wide:                            # 手机截图右缘含背景，略收；PDF 高度已是精确值
+        d = int(d * 0.94)
     box = (int(cx - d / 2), int(cy - d / 2), int(cx + d / 2), int(cy + d / 2))
     box = (max(0, box[0]), max(0, box[1]), min(W, box[2]), min(H, box[3]))
     im.crop(box).resize((size, size), Image.LANCZOS).save(out_path, 'JPEG', quality=88)
     return box
 
 
-def parse(img_path, lines_json, out_dir, avatar_key, main_x=None):
+def parse(img_path, lines_json, out_dir, avatar_key, main_x=None, anchor_h=None, calib=None,
+          reply_av_x=None, reply_av_min=None):
     """avatar_key = 文章日期（接口发布时间），读者头像落在 assets/avatars/<日期>/ 下。"""
     os.makedirs(out_dir, exist_ok=True)
     avatar_dir = os.path.join(out_dir, 'assets', 'avatars', avatar_key)
@@ -322,7 +349,10 @@ def parse(img_path, lines_json, out_dir, avatar_key, main_x=None):
         shutil.rmtree(avatar_dir)
     os.makedirs(avatar_dir, exist_ok=True)
 
-    im, W, H, av = calibrate(img_path)
+    opts = dict(calib or {})
+    if anchor_h:
+        opts['h_range'] = anchor_h
+    im, W, H, av = calibrate(img_path, **opts)
     lines = json.load(open(lines_json))
     lines.sort(key=lambda r: r['y'])
 
@@ -379,7 +409,8 @@ def parse(img_path, lines_json, out_dir, avatar_key, main_x=None):
                 rep['avatar'] = 'assets/author_avatar.jpg'
             else:                          # 读者之间的回复：头像也从截图里裁
                 name = 'r%02d_%02d.jpg' % (it['idx'], k)
-                if cut_reply_avatar(im, W, rh['y'], os.path.join(avatar_dir, name)):
+                if cut_reply_avatar(im, W, rh['y'], os.path.join(avatar_dir, name),
+                                    x_range=reply_av_x, min_d=reply_av_min):
                     rep['avatar'] = 'assets/avatars/%s/%s' % (avatar_key, name)
             it['replies'].append(rep)
 
