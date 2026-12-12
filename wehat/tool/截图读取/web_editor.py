@@ -238,6 +238,8 @@ class Editor:
 
 
 class Handler(BaseHTTPRequestHandler):
+    index_page = WEB / 'index.html'
+
     def log_message(self, *_):
         pass
 
@@ -268,7 +270,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             self.check_host()
             if self.path == '/':
-                html = (WEB / 'index.html').read_text(encoding='utf-8')
+                html = self.index_page.read_text(encoding='utf-8')
                 self.send_bytes(html.replace('__SESSION_TOKEN__', self.server.token).encode(),
                                 'text/html; charset=utf-8')
                 return
@@ -306,6 +308,24 @@ class Handler(BaseHTTPRequestHandler):
             raise EditorError('上传中断，请重试')
         return data
 
+    def read_json(self, maximum=MAX_EDIT):
+        try:
+            payload = json.loads(self.read_request(maximum))
+        except (UnicodeError, json.JSONDecodeError):
+            raise EditorError('无法读取请求内容') from None
+        if not isinstance(payload, dict):
+            raise EditorError('无法读取请求内容')
+        return payload
+
+    def parse_article_input(self, editor):
+        upload = self.read_request(MAX_IMAGE)
+        url = self.headers.get('X-Article-URL', '')
+        with editor.lock:
+            return editor.parse(url, upload, self.headers.get('X-Image-Modified', ''))
+
+    def handle_extra_post(self):
+        raise EditorError('未找到操作', 404)
+
     def do_POST(self):
         try:
             self.check_host()
@@ -314,21 +334,13 @@ class Handler(BaseHTTPRequestHandler):
                 raise EditorError('请求未通过本机页面校验，请重新打开网页', 403)
             editor = self.server.editor
             if self.path == '/api/parse':
-                upload = self.read_request(MAX_IMAGE)
-                url = self.headers.get('X-Article-URL', '')
-                with editor.lock:
-                    result = editor.parse(url, upload, self.headers.get('X-Image-Modified', ''))
+                result = self.parse_article_input(editor)
             elif self.path == '/api/archive':
-                try:
-                    payload = json.loads(self.read_request(MAX_EDIT))
-                except (UnicodeError, json.JSONDecodeError):
-                    raise EditorError('无法读取编辑内容') from None
-                if not isinstance(payload, dict):
-                    raise EditorError('无法读取编辑内容')
+                payload = self.read_json()
                 with editor.lock:
                     result = editor.save(payload)
             else:
-                raise EditorError('未找到操作', 404)
+                result = self.handle_extra_post()
             self.send_json(result)
         except EditorError as exc:
             self.send_json({'error': str(exc)}, exc.status)
@@ -341,19 +353,19 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json({'error': '操作失败：' + str(exc)}, 500)
 
 
-def main():
-    cli = argparse.ArgumentParser(description=__doc__)
+def serve_editor(label, editor_type, handler_type):
+    cli = argparse.ArgumentParser(description=label)
     cli.add_argument('--port', type=int, default=0)
     cli.add_argument('--no-open', action='store_true')
     args = cli.parse_args()
     with tempfile.TemporaryDirectory(prefix='wechat-web-editor-') as work:
-        with ThreadingHTTPServer(('127.0.0.1', args.port), Handler) as server:
+        with ThreadingHTTPServer(('127.0.0.1', args.port), handler_type) as server:
             server.host = '127.0.0.1:%d' % server.server_port
             server.origin = 'http://' + server.host
             server.token = secrets.token_hex(32)
-            server.editor = Editor(Path(work))
+            server.editor = editor_type(Path(work))
             address = server.origin + '/'
-            print('截图读取已启动 ' + address, flush=True)
+            print(label + '已启动 ' + address, flush=True)
             print('保留此窗口即可使用，按 Control-C 退出。', flush=True)
             if not args.no_open:
                 subprocess.run(['open', address], check=False)
@@ -361,6 +373,10 @@ def main():
                 server.serve_forever()
             except KeyboardInterrupt:
                 pass
+
+
+def main():
+    serve_editor('截图读取', Editor, Handler)
 
 
 if __name__ == '__main__':

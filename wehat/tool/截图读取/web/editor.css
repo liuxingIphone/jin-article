@@ -45,6 +45,14 @@ button:disabled { opacity: .56; cursor: wait; }
 button.secondary { color: var(--accent); background: var(--paper); border-color: var(--line); }
 a { color: var(--accent); }
 #status { margin-top: 10px; }
+#parse-form > button { margin-top: 12px; }
+.upload + button { margin-top: 0; }
+#login-help summary { cursor: pointer; font-weight: 650; }
+#login-help p { margin-top: 7px; }
+#login-help details { margin-top: 10px; }
+.login-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+#wechat-open-status:empty { display: none; }
+#login-help pre { overflow: auto; padding: 9px; background: var(--paper); border-radius: 6px; }
 .error { color: #a52d24; }
 #review { margin-top: 32px; }
 .review-head, .save-bar {

@@ -454,8 +454,9 @@ def parse(img_path, lines_json, out_dir, avatar_key, main_x=None, anchor_h=None,
 def to_markdown(data, heading='留言区'):
     out = ['## ' + heading, '']
     total = len(data['items']) + sum(len(x['replies']) for x in data['items'])
-    out.append('> 共 %d 条（主评 %d / 回复 %d）· 截图 OCR 还原 · 表情已全弃'
-               % (total, len(data['items']), total - len(data['items'])))
+    source = '微信接口' if data.get('source') == 'network' else '截图 OCR 还原 · 表情已全弃'
+    out.append('> 共 %d 条（主评 %d / 回复 %d）· %s'
+               % (total, len(data['items']), total - len(data['items']), source))
     out.append('')
     for it in data['items']:
         meta = ' · '.join(x for x in [it['loc'], it.get('time_abs') or it['time']] if x)

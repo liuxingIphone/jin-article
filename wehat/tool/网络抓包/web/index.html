@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="local-editor" content="__SESSION_TOKEN__">
+  <title>微信文章抓取</title>
+  <link rel="stylesheet" href="/editor.css">
+  <script src="/editor.js" defer></script>
+</head>
+<body>
+  <header class="top"><span class="brand">网络抓包</span><span class="local">本机运行</span></header>
+  <main>
+    <section class="intake">
+      <h1>微信文章抓取</h1>
+      <p class="lead">输入公众号文章链接，抓取正文和留言，再核对归档。</p>
+      <form id="parse-form">
+        <label for="url">微信文章链接</label>
+        <input id="url" type="url" placeholder="https://mp.weixin.qq.com/s/…" required autocomplete="off">
+        <button id="parse" type="submit">开始抓取</button>
+      </form>
+      <p id="status" role="status" aria-live="polite"></p>
+      <details id="login-help" class="notice warning" hidden>
+        <summary>在微信中完成登录或验证</summary>
+        <p>在微信里登录或验证，再回到这里重试。文章链接会保留。</p>
+        <div class="login-actions">
+          <button type="button" id="open-wechat" class="secondary">打开微信</button>
+          <button type="button" id="login-retry">已完成，重新抓取</button>
+        </div>
+        <p id="wechat-open-status" role="status" aria-live="polite"></p>
+        <details>
+          <summary>微信已登录，仍提示无法读取留言</summary>
+          <p>微信客户端登录与工具的本机登录态是两步。首次使用或登录态过期时，仍需用原有流程准备。</p>
+          <p>完全退出微信，在「网络抓包」目录运行下方命令，再按终端提示打开微信和同一公众号的文章。该命令会临时切换代理。</p>
+          <pre><code>source .venv/bin/activate
+python3 fetch_comments.py prepare</code></pre>
+        </details>
+      </details>
+    </section>
+    <section id="review" hidden>
+      <header class="review-head">
+        <h2>核对与编辑</h2>
+      </header>
+      <div id="count" class="notice"></div>
+      <div class="review-grid">
+        <section class="panel">
+            <div class="meta">
+              <label>文章标题<input id="title" maxlength="120"></label>
+              <label>发布日期<input id="date" type="date"></label>
+            </div>
+            <h3 id="body-label">正文</h3>
+            <div id="body" class="body-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="body-label"></div>
+        </section>
+        <section class="panel">
+            <h3>留言与回复</h3>
+            <div id="comments"></div>
+        </section>
+      </div>
+      <footer class="save-bar">
+        <div id="save-status" role="status" aria-live="polite"></div>
+        <a id="archive-preview" hidden target="_blank" rel="noopener">查看归档成稿 ↗</a>
+        <button type="button" id="review-save">确认归档</button>
+      </footer>
+    </section>
+  </main>
+  <dialog id="confirm">
+    <form method="dialog">
+      <h2 id="confirm-title">保存到本地归档？</h2>
+      <p id="confirm-detail"></p>
+      <div class="dialog-actions">
+        <button class="secondary" value="cancel" autofocus>取消</button>
+        <button value="save">保存归档</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

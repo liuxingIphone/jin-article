@@ -1,0 +1,15 @@
+# 截图读取：本机快照、渲染工作区和运行缓存
+/wehat/tool/截图读取/out/
+/wehat/tool/截图读取/comments/
+/wehat/tool/截图读取/.cache/
+/wehat/tool/截图读取/**/.DS_Store
+/wehat/tool/截图读取/**/__pycache__/
+
+# 网络抓包：本机凭据、抓取快照和运行环境
+/wehat/tool/网络抓包/auth.json
+/wehat/tool/网络抓包/cookies.json
+/wehat/tool/网络抓包/browser_profile/
+/wehat/tool/网络抓包/comments/
+/wehat/tool/网络抓包/.venv/
+/wehat/tool/网络抓包/**/.DS_Store
+/wehat/tool/网络抓包/**/__pycache__/

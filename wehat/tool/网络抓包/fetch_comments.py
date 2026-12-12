@@ -95,8 +95,9 @@ def resolve_cookie(cookie_file: Path | None) -> str:
     raise FetchError("未提供 Cookie。请运行 login 命令，或设置 WX_COOKIE 环境变量。")
 
 
-def make_session(cookie: str) -> requests.Session:
-    session = requests.Session()
+def make_session(cookie: str, *, session=None) -> requests.Session:
+    if session is None:
+        session = requests.Session()
     headers = {
         "User-Agent": DESKTOP_UA,
         "Referer": "https://mp.weixin.qq.com/",
@@ -1007,6 +1008,59 @@ def cmd_prepare(args: argparse.Namespace) -> None:
             print("已停止抓包代理。")
 
 
+def collect_article(session, url, auth_store, *, limit=100, max_pages=10, allow_missing_comments=False):
+    """Fetch one article and its visible comments without writing a snapshot."""
+    params, html, final_url = resolve_article(session, url)
+    # 链接未带登录参数时，按 __biz 从缓存补齐；补齐后用登录态重新取一次页面，
+    # 因为匿名请求可能落到验证页，拿不到 comment_id 和正文。
+    biz = params.get("__biz", "")
+    if not all(k in params for k in AUTH_REQUIRED) and biz:
+        cached = get_auth_for_biz(auth_store, biz)
+        if cached:
+            params.update(cached)
+            authed_url = "https://mp.weixin.qq.com/s?" + urlencode(
+                {k: params[k] for k in ("__biz", "mid", "idx", "sn") if k in params} | cached
+            )
+            try:
+                authed_resp = session.get(authed_url, timeout=30)
+                if authed_resp.status_code == 200 and "wappoc_appmsgcaptcha" not in authed_resp.url:
+                    html = authed_resp.text
+                    final_url = authed_resp.url
+                    comment_id_check = extract_comment_id(html)
+                    if comment_id_check:
+                        params_from_page = parse_params_from_html(html)
+                        if params_from_page:
+                            params = {**params, **params_from_page, **cached}
+            except requests.RequestException:
+                pass  # 用第一次拿到的页面继续尝试
+    comment_id = extract_comment_id(html)
+    if not comment_id and not allow_missing_comments:
+        raise FetchError(
+            "未找到 comment_id：可能是登录态失效、触发了验证，或文章没有评论区。"
+            "请运行 prepare 重新准备登录态后重试。"
+        )
+    title, nick = extract_meta(html)
+    raw = []
+    comment_error = ""
+    if comment_id:
+        try:
+            raw = fetch_comment_pages(session, params, comment_id, limit=limit, max_pages=max_pages)
+        except FetchError as exc:
+            comment_error = str(exc)
+    else:
+        comment_error = "未识别留言区，可能未开启留言或需要重新准备微信登录态"
+    data = normalize_comments(raw, title, nick, final_url, comment_id or "")
+    if comment_error:
+        data["comment_error"] = comment_error
+    body_html, article_meta = extract_article_body(html)
+    data["article"].update(article_meta)
+    data["article"]["body_html"] = body_html
+    # 落盘前脱敏：快照/md/html 里的原文链接都不带 key/pass_ticket/uin/exportkey
+    public_url = sanitize_url(final_url)
+    data["article"]["url"] = public_url
+    return data
+
+
 def cmd_fetch(args: argparse.Namespace) -> None:
     urls: list[str] = []
     urls.extend(args.urls)
@@ -1041,43 +1095,12 @@ def cmd_fetch(args: argparse.Namespace) -> None:
 
     for index, url in enumerate(urls, 1):
         print(f"[{index}/{len(urls)}] {sanitize_url(url)}")
-        params, html, final_url = resolve_article(session, url)
-        # 链接未带登录参数时，按 __biz 从缓存补齐；补齐后用登录态重新取一次页面，
-        # 因为匿名请求可能落到验证页，拿不到 comment_id 和正文。
-        biz = params.get("__biz", "")
-        if not all(k in params for k in AUTH_REQUIRED) and biz:
-            cached = get_auth_for_biz(auth_store, biz)
-            if cached:
-                params.update(cached)
-                authed_url = "https://mp.weixin.qq.com/s?" + urlencode(
-                    {k: params[k] for k in ("__biz", "mid", "idx", "sn") if k in params} | cached
-                )
-                try:
-                    authed_resp = session.get(authed_url, timeout=30)
-                    if authed_resp.status_code == 200 and "wappoc_appmsgcaptcha" not in authed_resp.url:
-                        html = authed_resp.text
-                        final_url = authed_resp.url
-                        comment_id_check = extract_comment_id(html)
-                        if comment_id_check:
-                            params_from_page = parse_params_from_html(html)
-                            if params_from_page:
-                                params = {**params, **params_from_page, **cached}
-                except requests.RequestException:
-                    pass  # 用第一次拿到的页面继续尝试
-        comment_id = extract_comment_id(html)
-        if not comment_id:
-            raise FetchError(
-                "未找到 comment_id：可能是登录态失效、触发了验证，或文章没有评论区。"
-                "请运行 prepare 重新准备登录态后重试。"
-            )
-        title, nick = extract_meta(html)
-        comment_error = ""
-        try:
-            raw = fetch_comment_pages(session, params, comment_id, limit=args.limit, max_pages=args.max_pages)
-        except FetchError as exc:
-            raw = []
-            comment_error = str(exc)
-            print(f"警告：评论抓取失败：{exc}；已生成无评论版本。", file=sys.stderr)
+        data = collect_article(session, url, auth_store, limit=args.limit, max_pages=args.max_pages)
+        title = data["article"]["title"]
+        public_url = data["article"]["url"]
+        comment_error = data.get("comment_error", "")
+        if comment_error:
+            print(f"警告：评论抓取失败：{comment_error}；已生成无评论版本。", file=sys.stderr)
             if "no session" in comment_error.lower() or "ret=" in comment_error:
                 print(
                     "  登录态已失效（微信 key 是短时效凭证，隔夜通常就过期）。恢复方式：\n"
@@ -1090,15 +1113,6 @@ def cmd_fetch(args: argparse.Namespace) -> None:
                     "  注意：微信「复制链接」现在只给短链，不带 key，不能用于免 prepare 抓取。",
                     file=sys.stderr,
                 )
-        data = normalize_comments(raw, title, nick, final_url, comment_id)
-        if comment_error:
-            data["comment_error"] = comment_error
-        body_html, article_meta = extract_article_body(html)
-        data["article"].update(article_meta)
-        data["article"]["body_html"] = body_html
-        # 落盘前脱敏：快照/md/html 里的原文链接都不带 key/pass_ticket/uin/exportkey
-        public_url = sanitize_url(final_url)
-        data["article"]["url"] = public_url
         stem = safe_filename(title or "article")
         md_block = render_markdown(data)
 

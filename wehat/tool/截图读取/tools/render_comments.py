@@ -99,6 +99,8 @@ def render(meta, data, out_dir):
     foot = ('<div class="page-foot">正文取自文章链接的原始 HTML；留言区文字与读者头像取自手机长截图'
             '（行级 OCR + 头像锚点切分），未做人工改写。表情符号按约定全部省略，'
             '留言时间为截图里的相对时间。</div>')
+    if data.get('source') == 'network':
+        foot = '<div class="page-foot">留言来自微信接口，可在归档前编辑。</div>'
     only = ('<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
             '<title>%s · 留言区</title><link rel="stylesheet" href="assets/style.css">'
