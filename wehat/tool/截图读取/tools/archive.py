@@ -76,30 +76,40 @@ def build_md(meta, data, clean_url):
     return '\n'.join(lines) + '\n'
 
 
+def archive_paths(date, title, slug):
+    return (MD_DIR / ('[%s]%s.md' % (date, safe_name(title))),
+            HTML_DIR / ('%s.html' % slug))
+
+
 def archive(meta, data, slug, out_dir):
     title = meta.get('title') or 'untitled'
     date = meta.get('date') or 'undated'
     clean_url = sanitize_url(meta.get('url') or '')
 
-    md_path = MD_DIR / ('[%s]%s.md' % (date, safe_name(title)))
-    html_path = HTML_DIR / ('%s.html' % slug)
+    md_path, html_path = archive_paths(date, title, slug)
     page_src = Path(out_dir) / 'page.html'
     if not page_src.exists():
         return dict(ok=False, reason='缺 page.html，先跑出稿')
 
     overwritten = [p.name for p in (md_path, html_path) if p.exists()]
+    src_av = Path(out_dir) / 'assets' / 'avatars' / date
+    dst_av = pick_avatar_dir(date, slug)
 
     # 1) md
     MD_DIR.mkdir(parents=True, exist_ok=True)
     md_path.write_text(build_md(meta, data, clean_url), encoding='utf-8')
 
-    # 2) 文章页：原样复制，页面本体与模板产物完全一致
+    # 2) 同日多篇各自引用自己的归档头像目录。
     HTML_DIR.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(page_src, html_path)
+    if dst_av.name == date:
+        shutil.copy2(page_src, html_path)
+    else:
+        page = page_src.read_text(encoding='utf-8')
+        page = page.replace('src="assets/avatars/%s/' % date,
+                            'src="assets/avatars/%s/' % dst_av.name)
+        html_path.write_text(page, encoding='utf-8')
 
     # 3) 读者头像：按日期分目录，整目录替换，重跑不留残图
-    src_av = Path(out_dir) / 'assets' / 'avatars' / date
-    dst_av = pick_avatar_dir(date, slug)
     if src_av.is_dir():
         if dst_av.exists():
             shutil.rmtree(dst_av)

@@ -35,8 +35,7 @@ import parse_comments  # noqa: E402
 import pipeline        # noqa: E402
 import time_fix        # noqa: E402
 
-# 留言标题行与「地区 N小时前」被 OCR 拆出的碎片
-HEAD_RE = re.compile(r'^\s*留言\s*\d+\s*$')
+# 「地区 N小时前」被 OCR 拆出的碎片
 SPLIT_LOC_RE = re.compile(r'^[一-龥]{2,4}\s*\d+\s*(小时|分钟|天)前$')
 
 
@@ -83,7 +82,7 @@ def find_comment_start(pages, work):
                            check=True, stderr=subprocess.DEVNULL)
         lines = json.load(open(jf, encoding='utf-8'))
         for r in lines:
-            if HEAD_RE.match(r['text'].strip()):
+            if parse_comments.COMMENT_HEADER_RE.fullmatch(r['text']):
                 return idx, r['y']
     sys.exit('所有页都没找到「留言 N」标题行；可能是文字版 PDF 或需要更高 DPI。')
 

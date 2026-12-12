@@ -1,0 +1,227 @@
+'use strict';
+
+const byId = (id) => document.getElementById(id);
+const token = document.querySelector('meta[name="local-editor"]').content;
+const form = byId('parse-form');
+const picture = byId('screenshot');
+const dropZone = byId('drop-zone');
+const body = byId('body');
+const dialog = byId('confirm');
+let selectedFile;
+let draft;
+let commentInputs = [];
+let busy = false;
+
+function selectFile(file) {
+  selectedFile = file;
+  byId('file-name').textContent = file ? file.name : 'JPG、PNG 或 WebP，最大 24 MB';
+}
+
+picture.addEventListener('change', () => selectFile(picture.files[0]));
+for (const event of ['dragenter', 'dragover']) {
+  dropZone.addEventListener(event, (e) => {
+    e.preventDefault();
+    dropZone.classList.add('dragging');
+  });
+}
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragging'));
+dropZone.addEventListener('drop', (e) => {
+  e.preventDefault();
+  dropZone.classList.remove('dragging');
+  const file = e.dataTransfer.files[0];
+  if (file) {
+    picture.files = e.dataTransfer.files;
+    selectFile(file);
+  }
+});
+
+function message(id, text, error = false) {
+  const element = byId(id);
+  element.textContent = text;
+  element.classList.toggle('error', error);
+}
+
+async function request(path, content, headers = {}) {
+  const response = await fetch(path, {
+    method: 'POST',
+    headers: {'X-Local-Editor': token, ...headers},
+    body: content,
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    const error = new Error(result.error);
+    error.status = response.status;
+    throw error;
+  }
+  return result;
+}
+
+function commentRow(comment, reply = false) {
+  const row = document.createElement('div');
+  row.className = reply ? 'comment-row reply' : 'comment-row';
+  const avatar = document.createElement('img');
+  avatar.className = 'avatar';
+  avatar.src = comment.preview_avatar;
+  avatar.alt = '';
+  avatar.loading = 'lazy';
+  const content = document.createElement('div');
+  const meta = document.createElement('div');
+  meta.className = 'comment-meta';
+  const name = document.createElement('b');
+  name.textContent = comment.nick || '未识别昵称';
+  meta.append(name);
+  for (const value of [comment.is_author ? '作者' : '', comment.loc, comment.time,
+                       comment.reply_to ? '回复 ' + comment.reply_to : '',
+                       comment.like ? '赞 ' + comment.like : '']) {
+    if (value) {
+      const label = document.createElement('span');
+      label.textContent = value;
+      meta.append(label);
+    }
+  }
+  const field = document.createElement('textarea');
+  field.value = comment.text || '';
+  field.rows = field.value.length > 90 ? 4 : 2;
+  field.maxLength = 12000;
+  field.setAttribute('aria-label', name.textContent + (reply ? '的回复' : '的留言'));
+  commentInputs.push(field);
+  content.append(meta, field);
+  row.append(avatar, content);
+  return row;
+}
+
+function showDraft(result) {
+  draft = result;
+  byId('title').value = result.meta.title;
+  byId('date').value = result.meta.date;
+  body.innerHTML = result.meta.body_html;
+  byId('source-link').href = result.source;
+  const sourceImage = byId('source-image');
+  sourceImage.src = result.source;
+  sourceImage.parentElement.scrollTop = 0;
+  const count = byId('count');
+  const check = result.comments.count_check;
+  const main = result.comments.items.length;
+  count.textContent = '主评 ' + main + ' 条 · 回复 ' + (check.actual - main) + ' 条 · ' + (
+    check.status === 'matched' ? '留言 ' + check.expected + ' 条，数量校验通过' :
+    check.status === 'mismatched' ? '标题 ' + check.expected + ' 条，解析 ' + check.actual + ' 条，待复核' :
+    '标题数字未识别，数量未校验'
+  );
+  count.classList.toggle('warning', check.status !== 'matched');
+  commentInputs = [];
+  const groups = result.comments.items.map((comment) => {
+    const group = document.createElement('article');
+    group.className = 'comment-group';
+    group.append(commentRow(comment), ...comment.replies.map((reply) => commentRow(reply, true)));
+    return group;
+  });
+  byId('comments').replaceChildren(...groups);
+  byId('review').hidden = false;
+  byId('archive-preview').hidden = true;
+  message('save-status', '');
+  byId('review').scrollIntoView({block: 'start', behavior: 'smooth'});
+}
+
+function setBusy(value) {
+  busy = value;
+  byId('parse').disabled = value;
+  byId('review-save').disabled = value;
+}
+
+form.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  if (busy) return;
+  if (!selectedFile) {
+    message('status', '请先选择留言区长截图', true);
+    return;
+  }
+  if (draft && !window.confirm('重新解析将替换当前编辑区。继续？')) return;
+  setBusy(true);
+  message('status', '正在读取正文、识别留言。长截图可能需要几十秒。');
+  try {
+    const result = await request('/api/parse', selectedFile, {
+      'Content-Type': 'application/octet-stream',
+      'X-Article-URL': new URL(byId('url').value).href,
+      'X-Image-Modified': String(selectedFile.lastModified),
+    });
+    showDraft(result);
+    message('status', result.missing_body ? '已识别留言。微信正文未取到，可以手动补填。' : '解析完成');
+  } catch (error) {
+    message('status', error.message, true);
+  } finally {
+    setBusy(false);
+  }
+});
+
+body.addEventListener('click', (event) => {
+  if (event.target.closest('a')) event.preventDefault();
+});
+body.addEventListener('dragover', (event) => event.preventDefault());
+body.addEventListener('drop', (event) => event.preventDefault());
+body.addEventListener('paste', (event) => {
+  event.preventDefault();
+  const selection = window.getSelection();
+  if (!selection.rangeCount) return;
+  const range = selection.getRangeAt(0);
+  const fragment = document.createDocumentFragment();
+  const lines = event.clipboardData.getData('text/plain').split(/\r\n|\r|\n/);
+  lines.forEach((line, index) => {
+    if (index) fragment.append(document.createElement('br'));
+    fragment.append(document.createTextNode(line));
+  });
+  const last = fragment.lastChild;
+  range.deleteContents();
+  range.insertNode(fragment);
+  range.setStartAfter(last);
+  range.collapse(true);
+  selection.removeAllRanges();
+  selection.addRange(range);
+});
+
+function confirmAction(title, detail) {
+  byId('confirm-title').textContent = title;
+  byId('confirm-detail').textContent = detail;
+  dialog.returnValue = '';
+  dialog.showModal();
+  return new Promise((resolve) => {
+    dialog.addEventListener('close', () => resolve(dialog.returnValue === 'save'), {once: true});
+  });
+}
+
+byId('review-save').addEventListener('click', async () => {
+  if (busy || !draft) return;
+  const title = byId('title').value.trim();
+  const date = byId('date').value;
+  if (!title || !date) {
+    message('save-status', '请填写文章标题和发布日期', true);
+    return;
+  }
+  const warning = draft.comments.count_check.status !== 'matched' ? ' 留言数量仍待核对。' : '';
+  if (!await confirmAction('保存到本地归档？', date + ' · ' + title + warning)) return;
+  const payload = {id: draft.id, title, date, body: body.innerHTML,
+                   comments: commentInputs.map((input) => input.value), confirmed: true};
+  setBusy(true);
+  message('save-status', '正在保存…');
+  try {
+    let result;
+    try {
+      result = await request('/api/archive', JSON.stringify(payload), {'Content-Type': 'application/json'});
+    } catch (error) {
+      if (error.status !== 409) throw error;
+      if (!await confirmAction('覆盖同名归档？', error.message)) {
+        message('save-status', '已取消归档');
+        return;
+      }
+      payload.replace = true;
+      result = await request('/api/archive', JSON.stringify(payload), {'Content-Type': 'application/json'});
+    }
+    const preview = byId('archive-preview');
+    preview.href = result.preview;
+    preview.hidden = false;
+    message('save-status', '已归档 · ' + result.html.split('/').pop());
+  } catch (error) {
+    message('save-status', error.message, true);
+  } finally {
+    setBusy(false);
+  }
+});

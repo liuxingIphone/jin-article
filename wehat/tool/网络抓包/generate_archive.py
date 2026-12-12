@@ -119,17 +119,18 @@ def load_articles():
     if not INDEX_OUT.exists():
         return []
     txt = INDEX_OUT.read_text(encoding="utf-8")
-    m = re.search(r"const ARTICLES = (\[.*?\]);", txt, re.S)
+    m = re.search(r"const ARTICLES = (?=\[)", txt)
     if not m:
         return []
     try:
-        return json.loads(m.group(1))
+        articles, _ = json.JSONDecoder().raw_decode(txt, m.end())
+        return articles
     except Exception:
         return []
 
 
 def write_index(articles):
-    art_list_js = json.dumps(articles, ensure_ascii=False, indent=2)
+    art_list_js = json.dumps(articles, ensure_ascii=False, indent=2).replace("<", "\\u003c")
     INDEX_OUT.write_text(fill(INDEX_TPL, {"ARTICLES": art_list_js}), encoding="utf-8")
 
 

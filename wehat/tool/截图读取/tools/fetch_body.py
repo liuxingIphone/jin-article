@@ -9,6 +9,7 @@ import sys
 import time
 from html import unescape
 from datetime import datetime
+from urllib.parse import urljoin, urlsplit
 
 import requests
 from bs4 import BeautifulSoup
@@ -80,7 +81,22 @@ def _paragraphs(node) -> list[str]:
     return out
 
 
-def fetch(url: str, timeout: int = 20, retries: int = 3) -> dict:
+def _get_article(url, headers, timeout, redirect_host):
+    if redirect_host is None:
+        return requests.get(url, headers=headers, timeout=timeout)
+    with requests.Session() as session:
+        for _ in range(6):
+            target = urlsplit(url)
+            if target.scheme != 'https' or target.netloc != redirect_host:
+                raise SystemExit('文章链接跳转到了其他站点')
+            response = session.get(url, headers=headers, timeout=timeout, allow_redirects=False)
+            if not response.is_redirect:
+                return response
+            url = urljoin(url, response.headers['Location'])
+    raise SystemExit('文章链接跳转次数过多')
+
+
+def fetch(url: str, timeout: int = 20, retries: int = 3, *, redirect_host=None) -> dict:
     headers = {
         'User-Agent': UA,
         'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
@@ -89,7 +105,7 @@ def fetch(url: str, timeout: int = 20, retries: int = 3) -> dict:
     }
     html, last = '', ''
     for i in range(retries):
-        r = requests.get(url, headers=headers, timeout=timeout)
+        r = _get_article(url, headers, timeout, redirect_host)
         r.raise_for_status()
         html = r.text
         if 'js_content' in html:

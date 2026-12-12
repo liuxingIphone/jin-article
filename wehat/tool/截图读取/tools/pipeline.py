@@ -26,7 +26,7 @@ def safe_name(s, limit=60):
     return (s[:limit] or 'untitled')
 
 
-def fetch_meta(url, title='', author='', date='', verbose=True):
+def fetch_meta(url, title='', author='', date='', verbose=True, *, redirect_host=None):
     """正文只从链接取。取不到不中断，返回空正文的 meta（可只出留言区）。"""
     meta = dict(title=title, author=author, date=date, url=url, publish_at='',
                 body_html='', paragraphs=[])
@@ -34,7 +34,7 @@ def fetch_meta(url, title='', author='', date='', verbose=True):
         if verbose:
             print('取正文：%s' % url)
         try:
-            got = fetch_body.fetch(url)
+            got = fetch_body.fetch(url, redirect_host=redirect_host)
             meta.update(title=title or got['title'], author=author or got['author'],
                         date=date or got['date'], publish_at=got.get('publish_at', ''),
                         body_html=got['body_html'],
@@ -64,6 +64,17 @@ def emit(meta, data, slug, out_dir, here, html_dir, assets_dir,
     """
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+
+    count_check = data.get('count_check')
+    if verbose and count_check:
+        expected, actual = count_check['expected'], count_check['actual']
+        if expected is None:
+            print('  留言数量未校验：标题数字未识别，已解析 %d 条' % actual)
+        elif actual == expected:
+            print('  留言数量校验通过：标题 %d 条，解析 %d 条' % (expected, actual))
+        else:
+            print('  留言数量待复核：标题 %d 条，解析 %d 条（差值 %+d）'
+                  % (expected, actual, actual - expected))
 
     if meta.get('body_html'):
         (out_dir / 'body.html').write_text(meta['body_html'], encoding='utf-8')

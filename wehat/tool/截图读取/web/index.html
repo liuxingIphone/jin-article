@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="local-editor" content="__SESSION_TOKEN__">
+  <title>截图读取</title>
+  <link rel="stylesheet" href="/editor.css">
+  <script src="/editor.js" defer></script>
+</head>
+<body>
+  <header class="top"><span class="brand">截图读取</span><span class="local">本机运行</span></header>
+  <main>
+    <section class="intake">
+      <h1>微信文章归档</h1>
+      <p class="lead">从链接读取正文，从长截图识别留言。确认内容后保存到本地归档。</p>
+      <form id="parse-form">
+        <label for="url">微信文章链接</label>
+        <input id="url" type="url" placeholder="https://mp.weixin.qq.com/s/…" required autocomplete="off">
+        <div class="upload" id="drop-zone">
+          <label for="screenshot" class="upload-label">选择或拖入长截图</label>
+          <input id="screenshot" type="file" accept="image/jpeg,image/png,image/webp">
+          <span id="file-name">JPG、PNG 或 WebP，最大 24 MB</span>
+        </div>
+        <button id="parse" type="submit">解析文章</button>
+      </form>
+      <p id="status" role="status" aria-live="polite"></p>
+    </section>
+    <section id="review" hidden>
+      <header class="review-head">
+        <h2>核对与编辑</h2>
+      </header>
+      <div id="count" class="notice"></div>
+      <div class="review-grid">
+        <section class="panel source-panel" aria-labelledby="source-label">
+          <header class="source-head">
+            <h3 id="source-label">原始截图</h3>
+            <a id="source-link" target="_blank" rel="noopener">打开原图 ↗</a>
+          </header>
+          <div class="source-scroll" role="region" aria-labelledby="source-label" tabindex="0">
+            <img id="source-image" alt="上传的微信文章和留言区长截图">
+          </div>
+        </section>
+        <div class="review-editor">
+          <section class="panel">
+            <div class="meta">
+              <label>文章标题<input id="title" maxlength="120"></label>
+              <label>发布日期<input id="date" type="date"></label>
+            </div>
+            <h3 id="body-label">正文</h3>
+            <div id="body" class="body-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="body-label"></div>
+          </section>
+          <section class="panel">
+            <h3>留言与回复</h3>
+            <div id="comments"></div>
+          </section>
+        </div>
+      </div>
+      <footer class="save-bar">
+        <div id="save-status" role="status" aria-live="polite"></div>
+        <a id="archive-preview" hidden target="_blank" rel="noopener">查看归档成稿 ↗</a>
+        <button type="button" id="review-save">确认归档</button>
+      </footer>
+    </section>
+  </main>
+  <dialog id="confirm">
+    <form method="dialog">
+      <h2 id="confirm-title">保存到本地归档？</h2>
+      <p id="confirm-detail"></p>
+      <div class="dialog-actions">
+        <button class="secondary" value="cancel" autofocus>取消</button>
+        <button value="save">保存归档</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

@@ -107,9 +107,9 @@ def match_truth(head, truth):
     return best
 
 
-def apply(data, img_path, title=''):
+def apply(data, img_path, title='', *, anchor=None):
     """给每个主评/回复补 time_abs、time_source。返回统计。"""
-    anchor = shot_anchor(img_path)
+    anchor = anchor or shot_anchor(img_path)
     truth = load_truth(title)
     stat = dict(api=0, est=0, none=0)
     for it in data['items']:

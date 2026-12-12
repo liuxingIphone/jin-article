@@ -107,12 +107,20 @@ def calibrate(img_path, h_range=None, mask_kind='sat', band_frac=0.14, scan_frac
     return im, W, H, av
 
 
+COMMENT_HEADER_RE = re.compile(r'\s*留言\s*(\d+)\s*')
+
+
 def detect_header(lines):
-    """留言区分界：找「留言」标题行（含阅读数那一行）。"""
-    for r in lines:
-        if r['text'].strip().startswith('留言'):
-            return r['y']
-    return None
+    """返回留言区标题的纵坐标和总条数。标题数字读不到时仍可定位。"""
+    fallback_y = None
+    for row in lines:
+        text = row['text'].strip()
+        match = COMMENT_HEADER_RE.fullmatch(text)
+        if match:
+            return row['y'], int(match.group(1))
+        if fallback_y is None and text.startswith('留言'):
+            fallback_y = row['y']
+    return fallback_y, None
 
 
 # ---------------- 1. 行聚类 ----------------
@@ -356,7 +364,7 @@ def parse(img_path, lines_json, out_dir, avatar_key, main_x=None, anchor_h=None,
     lines = json.load(open(lines_json))
     lines.sort(key=lambda r: r['y'])
 
-    y_hdr = detect_header(lines)
+    y_hdr, expected_count = detect_header(lines)
     if y_hdr is None:
         sys.exit('未找到「留言」分界行，几何标定失败，停止')
     av = [a for a in av if a['y0'] > y_hdr]
@@ -423,12 +431,21 @@ def parse(img_path, lines_json, out_dir, avatar_key, main_x=None, anchor_h=None,
         cut_avatar(im, a, os.path.join(avatar_dir, 'm%02d.jpg' % it['idx']))
         items.append(it)
 
+    actual_count = len(items) + sum(len(item['replies']) for item in items)
+    if expected_count is None:
+        count_status = 'unavailable'
+    elif actual_count == expected_count:
+        count_status = 'matched'
+    else:
+        count_status = 'mismatched'
+
     data = dict(
         geometry=dict(img=[W, H], header_y=y_hdr, avatar_count=len(av),
                       avatar_x=[min(a['x0'] for a in av), max(a['x1'] for a in av)],
                       avatar_y0=av[0]['y0'], main_edge=main_edge, rep_edge=rep_edge),
         emoji_policy='全部丢弃，不设占位符',
-        items=items, dropped=dropped)
+        items=items, dropped=dropped,
+        count_check=dict(expected=expected_count, actual=actual_count, status=count_status))
     with open(os.path.join(out_dir, 'comments.json'), 'w', encoding='utf-8') as f:
         json.dump(data, f, ensure_ascii=False, indent=1)
     return data
