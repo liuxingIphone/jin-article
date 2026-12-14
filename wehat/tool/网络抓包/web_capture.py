@@ -9,6 +9,7 @@ from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
 import requests
 
 import fetch_comments
+import reader_avatars
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / '截图读取'))
@@ -73,7 +74,7 @@ def collect(url):
 
 def editor_comment(comment, prefix):
     author = comment.get('is_author', False)
-    avatar = 'assets/author_avatar.jpg' if author else 'assets/default_avatar.svg'
+    avatar = comment['avatar']
     return {
         'nick': comment['author'], 'text': comment['content'], 'time': comment['time'], 'loc': '',
         'like': str(comment['like_num']) if comment['like_num'] else '',
@@ -97,6 +98,7 @@ class NetworkEditor(Editor):
             'author': article.get('author', ''), 'url': public, 'body_html': str(body),
             'paragraphs': editor_paragraphs(body),
         }
+        reader_avatars.save_avatars(fetched['comments'], self.work / ident, 'undated')
         items = []
         for comment in fetched['comments']:
             row = editor_comment(comment, prefix)
@@ -109,7 +111,7 @@ class NetworkEditor(Editor):
         elif not items:
             warning = '微信返回了 0 条留言。若原文可见留言，请准备登录态后重试。'
         data = {'items': items, 'source': 'network', 'comment_warning': warning}
-        (self.work / ident).mkdir()
+        (self.work / ident).mkdir(exist_ok=True)
         self.drafts[ident] = (meta, data, 'undated')
         return {'id': ident, 'meta': meta, 'comments': data, 'comment_warning': warning,
                 'missing_body': missing_body}

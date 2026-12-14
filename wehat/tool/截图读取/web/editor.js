@@ -9,6 +9,7 @@ const loginHelp = byId('login-help');
 const wechatOpen = byId('open-wechat');
 const loginRetry = byId('login-retry');
 const body = byId('body');
+const comments = byId('comments');
 const dialog = byId('confirm');
 let selectedFile;
 let draft;
@@ -62,6 +63,21 @@ async function request(path, content, headers = {}) {
   return result;
 }
 
+function fitCommentFields(fields) {
+  for (const field of fields) field.style.height = 'auto';
+  const heights = fields.map((field) => field.scrollHeight + field.offsetHeight - field.clientHeight);
+  fields.forEach((field, index) => { field.style.height = heights[index] + 'px'; });
+}
+
+let commentsWidth;
+new ResizeObserver(([entry]) => {
+  const width = entry.contentRect.width;
+  if (width && width !== commentsWidth) {
+    commentsWidth = width;
+    fitCommentFields(commentInputs);
+  }
+}).observe(comments);
+
 function commentRow(comment, reply = false) {
   const row = document.createElement('div');
   row.className = reply ? 'comment-row reply' : 'comment-row';
@@ -87,9 +103,10 @@ function commentRow(comment, reply = false) {
   }
   const field = document.createElement('textarea');
   field.value = comment.text || '';
-  field.rows = field.value.length > 90 ? 4 : 2;
+  field.rows = 2;
   field.maxLength = 12000;
   field.setAttribute('aria-label', name.textContent + (reply ? '的回复' : '的留言'));
+  field.addEventListener('input', () => fitCommentFields([field]));
   commentInputs.push(field);
   content.append(meta, field);
   row.append(avatar, content);
@@ -134,8 +151,9 @@ function showDraft(result) {
     group.append(commentRow(comment), ...comment.replies.map((reply) => commentRow(reply, true)));
     return group;
   });
-  byId('comments').replaceChildren(...groups);
+  comments.replaceChildren(...groups);
   byId('review').hidden = false;
+  fitCommentFields(commentInputs);
   byId('archive-preview').hidden = true;
   message('save-status', '');
   byId('review').scrollIntoView({block: 'start', behavior: 'smooth'});

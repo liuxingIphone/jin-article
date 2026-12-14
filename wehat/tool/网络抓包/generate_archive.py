@@ -4,9 +4,9 @@
 固定需求：
   - 每篇文章产出 md / html 两份：md → md/天玑全集/金渐成/，html → html/金渐成/。
   - md 不含任何图像，纯文字。
-  - 只有 html 含图像：作者头像 assets/author_avatar.jpg、读者头像 assets/default_avatar.svg，
+  - 只有 html 含图像：作者头像 assets/author_avatar.jpg、读者头像 assets/avatars/network/，
     用相对路径引用（不用 data:base64 内联，部分预览环境不渲染超长内联图片）。
-  - 读者头像固定用默认图标：抓包快照不含头像字段、且登录态过期无法取到真实头像，抓不到就用默认。
+  - 旧快照或缺少读者头像时使用默认图标。
   - HTML 是一套固定模板：html/金渐成/template/{article,index}.html + assets/{style,toc}.css。
     样式与模板都在 html 目录下，改版只动模板/CSS，不用改脚本。
 
@@ -22,6 +22,7 @@ __biz/mid/idx/sn 重建为公开链接——短时效凭据绝不会写进 md/ht
 默认从快照 JSON 读正文与评论，文件名 = md/[日期]标题.md 与 html/日期_标题.html，
 并往 index.html 的 ARTICLES 清单追加一条（已存在则不重复）。
 """
+import shutil
 import json
 import re
 import sys
@@ -99,8 +100,26 @@ def fill(template_path, mapping):
     return txt
 
 
-def cm_block(author, content, time, is_author, indent=False):
-    avatar = AUTHOR_AVATAR if is_author else DEFAULT_AVATAR
+def archive_avatar(row, source):
+    if row.get("is_author"):
+        return AUTHOR_AVATAR
+    path = row.get("avatar") or ""
+    if re.fullmatch(r"assets/avatars/network/m[0-9]+[.]jpg", path):
+        try:
+            target = HTML_DIR / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if not target.exists():
+                shutil.copyfile(source / path, target)
+            return path
+        except OSError:
+            pass
+    return DEFAULT_AVATAR
+
+
+def cm_block(row, source, indent=False):
+    author, content, time = row["author"], row["content"], row["time"]
+    is_author = row.get("is_author")
+    avatar = archive_avatar(row, source)
     badge = '<span class="cm-badge">作者</span>' if is_author else ""
     cls = "cm cm-reply" if indent else "cm"
     return (
@@ -172,9 +191,9 @@ def generate(snap_path, date_str, clean_url, title=None, no_doc=False):
     # ---------- 文章页：固定模板 + 相对路径头像 ----------
     cm_html = []
     for c in comments:
-        cm_html.append(cm_block(c["author"], c["content"], c["time"], c.get("is_author")))
+        cm_html.append(cm_block(c, Path(snap_path).parent))
         for r in c.get("replies", []):
-            cm_html.append(cm_block(r["author"], r["content"], r["time"], r.get("is_author"), indent=True))
+            cm_html.append(cm_block(r, Path(snap_path).parent, indent=True))
     article_doc = fill(ARTICLE_TPL, {
         "TITLE": esc(title),
         "DATE": esc(date_str),

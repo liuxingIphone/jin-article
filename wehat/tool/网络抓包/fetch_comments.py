@@ -39,6 +39,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlencode, urlparse
 
 import requests
+import reader_avatars
 from bs4 import BeautifulSoup
 
 DESKTOP_UA = (
@@ -487,6 +488,7 @@ def _normalize_reply(reply: dict[str, Any], account_nick: str) -> dict[str, Any]
         "time": _format_time(reply.get("create_time")),
         "like_num": int(reply.get("like_num") or 0),
         "is_author": _is_author(reply, account_nick),
+        "_avatar_url": reader_avatars.avatar_url(reply),
     }
 
 
@@ -521,6 +523,7 @@ def normalize_comments(
             "time": _format_time(item.get("create_time")),
             "like_num": int(item.get("like_num") or 0),
             "is_author": _is_author(item, account_nick),
+            "_avatar_url": reader_avatars.avatar_url(item),
             "replies": [_normalize_reply(r, account_nick) for r in reply_list if isinstance(r, dict)],
         })
     return {
@@ -582,6 +585,7 @@ def render_html(data: dict[str, Any]) -> str:
                 reply_suffix = "作者" if reply["is_author"] else ""
                 reply_items.append(
                     '<div class="reply">'
+                    f'<img class="avatar" src="{esc(reply["avatar"])}" alt="">'
                     f'<span class="reply-author">{esc(reply["author"])}{reply_suffix}</span>'
                     f'<span class="reply-time">{esc(reply["time"])}</span>'
                     f'<div class="reply-body">{text_block(reply["content"])}</div>'
@@ -591,6 +595,7 @@ def render_html(data: dict[str, Any]) -> str:
         parts.append(
             '<li class="comment">'
             '<div class="head">'
+            f'<img class="avatar" src="{esc(comment["avatar"])}" alt="">'
             f'<span class="{author_class}">{esc(comment["author"])}</span>'
             f'<span class="time">{esc(comment["time"])}</span>'
             f'<span class="likes">赞 {esc(comment["like_num"])}</span>'
@@ -614,6 +619,7 @@ h1{font-size:24px;line-height:1.4;margin:0 0 12px}
 .comments h2{font-size:18px;margin:0 0 8px}
 ol{list-style:none;padding:0;margin:0}
 .comment{padding:18px 0;border-top:1px solid var(--line)}
+.avatar{width:32px;height:32px;border-radius:50%;object-fit:cover;vertical-align:middle}
 .head{display:flex;flex-wrap:wrap;gap:12px;align-items:baseline;font-size:14px}
 .author{font-weight:600}
 .author.is-author{color:var(--accent)}
@@ -1113,6 +1119,7 @@ def cmd_fetch(args: argparse.Namespace) -> None:
                     "  注意：微信「复制链接」现在只给短链，不带 key，不能用于免 prepare 抓取。",
                     file=sys.stderr,
                 )
+        reader_avatars.save_avatars(data["comments"], out_dir, "network")
         stem = safe_filename(title or "article")
         md_block = render_markdown(data)
 
@@ -1128,6 +1135,11 @@ def cmd_fetch(args: argparse.Namespace) -> None:
             )
             print(f"  Markdown: {md_path}")
         if args.format in ("html", "all"):
+            for asset in (reader_avatars.AUTHOR, reader_avatars.DEFAULT):
+                target = out_dir / asset
+                if not target.exists():
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(Path(__file__).parent / asset, target)
             html_path = out_dir / f"{stem}.html"
             html_path.write_text(render_html(data), encoding="utf-8")
             print(f"  HTML: {html_path}")
