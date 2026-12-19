@@ -27,7 +27,8 @@ CAPTURE = WECHAT / 'tool' / '网络抓包'
 sys.path.insert(0, str(CAPTURE))
 from generate_archive import sanitize_url, load_articles, write_index  # noqa: E402
 
-from accounts import GOLD, resolve_account, preserve_manual_comments, article_paths
+from accounts import GOLD, resolve_account, preserve_manual_comments, article_paths, ArchiveConflict, confirm_warning, choose_account
+from ip_location import LocationConflict, reconcile_location, location_suffix, update_page_location
 
 MD_DIR = WECHAT / 'md' / '天玑全集' / '金渐成'
 HTML_DIR = WECHAT / 'html' / '金渐成'
@@ -62,7 +63,7 @@ def build_md(meta, data, clean_url):
     title = meta.get('title') or ''
     account = resolve_account(meta, legacy=True)
     name, author = account.attribution(meta)
-    lines = ['# ' + title, '', '%s %s %s' % (name, author, meta.get('date') or ''), '',
+    lines = ['# ' + title, '', '%s %s %s%s' % (name, author, meta.get('date') or '', location_suffix(meta.get('ip_location'))), '',
              '> 原文地址: [%s](%s)' % (clean_url, clean_url), '']
     paras = [p.strip() for p in (meta.get('paragraphs') or []) if p.strip()]
     if paras:
@@ -80,17 +81,41 @@ def build_md(meta, data, clean_url):
     return '\n'.join(lines) + '\n'
 
 
-def archive_paths(date, title, slug, account=GOLD, url=''):
-    return article_paths(account, date, title, slug, sanitize_url(url))
+def archive_paths(date, title, slug, account=GOLD, url='', *, allow_conflict=False):
+    return article_paths(account, date, title, slug, sanitize_url(url), allow_conflict=allow_conflict)
 
 
-def archive(meta, data, slug, out_dir):
+def archive(meta, data, slug, out_dir, *, allow_conflict=False, paths=None):
     title = meta.get('title') or 'untitled'
     date = meta.get('date') or 'undated'
     clean_url = sanitize_url(meta.get('url') or '')
 
-    account = resolve_account(meta, legacy=not meta.get("url") or "account" not in meta)
-    md_path, html_path = archive_paths(date, title, slug, account, clean_url)
+    account = choose_account(meta, legacy=not meta.get("url") or "account" not in meta)
+    resolve_location = paths is None
+    if paths is None:
+        count = data.get('count_check') or {}
+        if count.get('status') == 'mismatched' and not data.get('comment_error'):
+            if not confirm_warning('留言识别数量与原文不一致，是否继续归档已识别的内容？'):
+                return dict(ok=False, reason='已取消归档')
+        if data.get('time_warning') and not data.get('comment_error'):
+            if not confirm_warning(data['time_warning'] + '，是否继续归档？'):
+                return dict(ok=False, reason='已取消归档')
+        try:
+            paths = archive_paths(date, title, slug, account, clean_url, allow_conflict=allow_conflict and not data.get('comment_error'))
+        except ArchiveConflict as exc:
+            if data.get('comment_error') or not confirm_warning(str(exc)):
+                return dict(ok=False, reason='留言获取失败或已取消归档，保留已有文件')
+            paths = archive_paths(date, title, slug, account, clean_url, allow_conflict=True)
+    md_path, html_path = paths
+    if data.get('comment_error') and (md_path.exists() or html_path.exists()):
+        return dict(ok=False, reason='留言获取失败，保留已有归档')
+    if resolve_location:
+        try:
+            meta['ip_location'] = reconcile_location(meta.get('ip_location'), paths)
+        except LocationConflict as exc:
+            if not confirm_warning(str(exc)):
+                return dict(ok=False, reason='已取消归档')
+            meta['ip_location'] = reconcile_location(meta.get('ip_location'), paths, accept_change=True)
     page_src = Path(out_dir) / 'page.html'
     if not page_src.exists():
         return dict(ok=False, reason='缺 page.html，先跑出稿')
@@ -106,13 +131,11 @@ def archive(meta, data, slug, out_dir):
 
     # 2) 同日多篇各自引用自己的归档头像目录。
     account.html_dir.mkdir(parents=True, exist_ok=True)
-    if dst_av.name == date:
-        shutil.copy2(page_src, html_path)
-    else:
-        page = page_src.read_text(encoding='utf-8')
+    page = update_page_location(page_src.read_text(encoding='utf-8'), meta.get('ip_location'))
+    if dst_av.name != date:
         page = page.replace('src="assets/avatars/%s/' % date,
                             'src="assets/avatars/%s/' % dst_av.name)
-        html_path.write_text(page, encoding='utf-8')
+    html_path.write_text(page, encoding='utf-8')
 
     # 3) 读者头像：按日期分目录，整目录替换，重跑不留残图
     if src_av.is_dir():
@@ -145,4 +168,7 @@ if __name__ == '__main__':
     out_dir, slug = sys.argv[1], sys.argv[2]
     d = json.load(open(Path(out_dir) / 'comments.json', encoding='utf-8'))
     meta = json.load(open(Path(out_dir) / 'meta.json', encoding='utf-8'))
-    print(archive(meta, d, slug, out_dir))
+    result = archive(meta, d, slug, out_dir)
+    print(result)
+    if not result.get("ok"):
+        sys.exit(1)

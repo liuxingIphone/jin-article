@@ -28,6 +28,7 @@ DEF_MD = os.path.join(BASE, 'md', '天玑全集', '金渐成')
 DEF_OUT = os.path.join(BASE, 'html', '金渐成')
 sys.path.insert(0, os.path.join(BASE, 'tool', 'common'))
 from accounts import ACCOUNTS, SHARED_HTML
+from ip_location import markdown_location, location_html
 
 TS_RE = r'\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}'
 HDR_RE = re.compile(r'^(?P<head>.+?)' + TS_RE + r'(?P<likes>\d*)\s*$')
@@ -292,7 +293,7 @@ def convert(md_path, out_dir, out_name=None, quiet=False):
                '<meta name="viewport" content="width=device-width,initial-scale=1">\n'
                '<title>__TITLE__</title>\n<link rel="stylesheet" href="assets/style.css">\n'
                '</head>\n<body>\n<article class="page">\n  <h1 class="article-title">__TITLE__</h1>\n'
-               '  <div class="article-meta"><span class="meta-account">__ACCOUNT__</span>　__AUTHOR__　__DATE__</div>\n'
+               '  <div class="article-meta"><span class="meta-account">__ACCOUNT__</span>　__AUTHOR__　__DATE____IP_LOCATION__</div>\n'
                '  <div class="article-source">原文：<a href="__URL__">__URL__</a></div>\n'
                '  <div class="article-content">__BODY__</div>\n  <section class="comments">\n'
                '    <h2 class="cm-title">留言 <span>__TOTAL__</span></h2>\n__COMMENTS__\n  </section>\n'
@@ -300,6 +301,7 @@ def convert(md_path, out_dir, out_name=None, quiet=False):
 
     out = (tpl.replace('__TITLE__', esc(title))
               .replace('__DATE__', date)
+              .replace('__IP_LOCATION__', location_html(markdown_location('\n'.join(lines))))
               .replace('__URL__', url)
               .replace('__BODY__', body_html)
               .replace('__TOTAL__', str(len(comments)))

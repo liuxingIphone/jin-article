@@ -69,12 +69,21 @@ def estimate(rel, anchor):
     return t.replace(second=0, microsecond=0).strftime('%Y-%m-%d %H:%M:00')
 
 
-def load_truth(title):
+def load_truth(title, meta=None, warnings=None):
     """抓包快照里同标题的评论 → [(昵称, 正文, 绝对时间)]，含回复。"""
     out = []
-    if not SNAP_DIR.is_dir():
+    directory = SNAP_DIR
+    if meta:
+        from accounts import resolve_account, TALK
+        try:
+            account = resolve_account(meta)
+        except ValueError:
+            return out
+        if account == TALK:
+            directory = SNAP_DIR / account.directory
+    if not directory.is_dir():
         return out
-    for f in SNAP_DIR.glob('*.json'):
+    for f in directory.glob('*.json'):
         try:
             d = json.load(open(f, encoding='utf-8'))
         except Exception:
@@ -82,6 +91,12 @@ def load_truth(title):
         art = d.get('article') or {}
         if norm(art.get('title')) != norm(title):
             continue
+        if meta and meta.get('url') and art.get('url'):
+            from generate_archive import sanitize_url
+            if sanitize_url(art['url']) != sanitize_url(meta['url']):
+                if warnings is not None:
+                    warnings.append('同标题抓包快照的原文链接不一致，未采用该快照的留言时间')
+                continue
         for c in d.get('comments') or []:
             out.append((c.get('author') or '', c.get('content') or '', c.get('time') or ''))
             for r in c.get('replies') or []:
@@ -107,10 +122,11 @@ def match_truth(head, truth):
     return best
 
 
-def apply(data, img_path, title='', *, anchor=None):
+def apply(data, img_path, title='', *, anchor=None, meta=None):
     """给每个主评/回复补 time_abs、time_source。返回统计。"""
     anchor = anchor or shot_anchor(img_path)
-    truth = load_truth(title)
+    warnings = []
+    truth = load_truth(title, meta, warnings)
     stat = dict(api=0, est=0, none=0)
     for it in data['items']:
         for head in [it] + it['replies']:
@@ -128,6 +144,16 @@ def apply(data, img_path, title='', *, anchor=None):
                 stat['none'] += 1
     data['time_anchor'] = anchor.strftime('%Y-%m-%d %H:%M:%S')
     data['time_stat'] = stat
+    if meta and (stat['est'] or stat['none']):
+        from accounts import resolve_account, TALK
+        try:
+            account = resolve_account(meta)
+        except ValueError:
+            account = None
+        if account == TALK or account is None or warnings:
+            messages = list(dict.fromkeys(warnings))
+            messages.append('有 %d 条留言时间为估算值，%d 条时间无法识别，请核对' % (stat['est'], stat['none']))
+            data['time_warning'] = '；'.join(messages)
     return stat
 
 

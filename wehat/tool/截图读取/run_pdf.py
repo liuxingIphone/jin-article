@@ -154,6 +154,7 @@ def main():
     ap.add_argument('--account', choices=('金渐成', '天机奇谈'), default='', help='公众号（链接无法识别时手动指定）')
     ap.add_argument('--author', default='', help='署名，缺省用链接里的')
     ap.add_argument('--date', default='', help='日期，缺省用链接里的')
+    ap.add_argument('--ip-location', default='', help='手动补录文章 IP 属地')
     ap.add_argument('--no-archive', action='store_true', help='只出稿，不写进 wehat 归档')
     ap.add_argument('--no-doc', action='store_true', help='不同步到腾讯文档《2026年》（默认同步）')
     ap.add_argument('--no-snapshot', action='store_true', help='只出稿，不写 comments/ 快照（试跑用）')
@@ -169,6 +170,8 @@ def main():
     # ---------- 1. 正文：只走链接 ----------
     print('[1/5] 正文')
     meta = pipeline.fetch_meta(a.url, a.title, a.author, a.date)
+    if a.ip_location:
+        meta["ip_location"] = a.ip_location
     if a.account:
         detected = meta.get('account')
         if detected and pipeline.resolve_account(meta) != pipeline.resolve_account({'account': a.account}):
@@ -176,7 +179,7 @@ def main():
         meta['account'] = a.account
         if a.author:
             meta['real_author'] = a.author
-    account = pipeline.resolve_account(meta, legacy=not a.url)
+    account = pipeline.choose_account(meta, legacy=not a.url)
     slug = '%s_%s' % (meta['date'] or 'undated', pipeline.safe_name(meta['title']))
     out_dir = os.path.abspath(os.path.expanduser(a.out or str(HERE / 'out' / slug if account.sync_doc else HERE / 'out' / account.directory / slug)))
 
@@ -221,7 +224,7 @@ def main():
 
     # ---------- 4. 时间：PDF 落盘时刻作锚点，早于文章发布时间的夹到发布时间 ----------
     print('[4/5] 评论时间')
-    tstat = time_fix.apply(data, pdf, meta.get('title') or '')
+    tstat = time_fix.apply(data, pdf, meta.get('title') or '', meta=meta)
     # 优先接口的秒级发布时间（var ct）；拿不到时退回日期当天 00:00
     publish = meta.get('publish_at') or ((a.date or meta['date']) + ' 00:00:00'
                                          if (a.date or meta['date']) else '')

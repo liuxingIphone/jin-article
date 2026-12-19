@@ -14,8 +14,11 @@ import shutil
 import time
 from pathlib import Path
 
+import requests
+
 import archive
-from accounts import GOLD, resolve_account
+from accounts import GOLD, resolve_account, choose_account, confirm_warning
+from ip_location import LocationConflict, reconcile_location
 import fetch_body
 import parse_comments
 import render_comments
@@ -30,7 +33,7 @@ def safe_name(s, limit=60):
 def fetch_meta(url, title='', author='', date='', verbose=True, *, redirect_host=None):
     """正文只从链接取。取不到不中断，返回空正文的 meta（可只出留言区）。"""
     meta = dict(title=title, author=author, account='', date=date, url=url, publish_at='',
-                body_html='', paragraphs=[])
+                body_html='', paragraphs=[], ip_location='')
     if url:
         if verbose:
             print('取正文：%s' % url)
@@ -38,6 +41,7 @@ def fetch_meta(url, title='', author='', date='', verbose=True, *, redirect_host
             got = fetch_body.fetch(url, redirect_host=redirect_host)
             meta.update(title=title or got['title'], author=author or got['author'],
                         account=got['author'], real_author=author or got.get('real_author') or '', biz=got.get('biz') or '',
+                        ip_location=got.get('ip_location') or '',
                         date=date or got['date'], publish_at=got.get('publish_at', ''),
                         body_html=got['body_html'],
                         paragraphs=got['paragraphs'], url=url)
@@ -45,7 +49,7 @@ def fetch_meta(url, title='', author='', date='', verbose=True, *, redirect_host
                 print('      %s | %s %s | %d 段 %d 字'
                       % (meta['title'], meta['author'], meta['date'],
                          len(got['paragraphs']), sum(len(p) for p in got['paragraphs'])))
-        except SystemExit as e:
+        except (SystemExit, requests.RequestException) as e:
             if verbose:
                 print('      正文没取到：%s' % e)
                 print('      继续跑留言区（正文留空）')
@@ -65,6 +69,29 @@ def emit(meta, data, slug, out_dir, here, html_dir, assets_dir,
     source_path—— 原始输入（截图或 PDF），keep_source 时才存进快照
     """
     meta = dict(meta, url=archive.sanitize_url(meta.get('url') or ''))
+    account = choose_account(meta, legacy=not meta.get('url') or "account" not in meta)
+    date, title = meta.get('date') or 'undated', meta.get('title') or 'untitled'
+    paths = None
+    if not no_archive:
+        try:
+            paths = archive.archive_paths(date, title, slug, account, meta['url'])
+        except archive.ArchiveConflict as exc:
+            if data.get('comment_error') or not confirm_warning(str(exc)):
+                raise SystemExit('已取消归档，保留已有文件')
+            paths = archive.archive_paths(date, title, slug, account, meta['url'], allow_conflict=True)
+        if data.get('comment_error') and any(path.exists() for path in paths):
+            raise SystemExit('留言获取失败，保留已有归档')
+        try:
+            meta['ip_location'] = reconcile_location(meta.get('ip_location'), paths)
+        except LocationConflict as exc:
+            if not confirm_warning(str(exc)):
+                raise SystemExit('已取消归档')
+            meta['ip_location'] = reconcile_location(meta.get('ip_location'), paths, accept_change=True)
+        count = data.get('count_check') or {}
+        if count.get('status') == 'mismatched' and not confirm_warning('留言识别数量与原文不一致，是否继续归档已识别的内容？'):
+            raise SystemExit('已取消归档')
+        if data.get('time_warning') and not confirm_warning(data['time_warning'] + '，是否继续归档？'):
+            raise SystemExit('已取消归档')
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -87,7 +114,7 @@ def emit(meta, data, slug, out_dir, here, html_dir, assets_dir,
     (out_dir / 'comments.md').write_text(
         parse_comments.to_markdown(data), encoding='utf-8')
     (out_dir / 'meta.json').write_text(
-        json.dumps({k: meta.get(k) for k in ('title', 'author', 'account', 'real_author', 'biz', 'date', 'url', 'paragraphs')},
+        json.dumps({k: meta.get(k) for k in ('title', 'author', 'account', 'real_author', 'biz', 'date', 'url', 'paragraphs', 'ip_location')},
                    ensure_ascii=False, indent=1), encoding='utf-8')
 
     dst_assets = out_dir / 'assets'
@@ -103,13 +130,29 @@ def emit(meta, data, slug, out_dir, here, html_dir, assets_dir,
 
     # 原始快照：与网络抓包 comments/ 同规格；按文章名覆盖，同一篇只留最新
     snap_dir = Path(here) / 'comments'
-    account = resolve_account(meta, legacy=True)
     if account != GOLD:
         snap_dir = snap_dir / account.directory
-    stem = slug if meta.get('title') else ''
+    stem = paths[1].stem if paths and meta.get('title') else (slug if meta.get('title') else '')
     if stem and write_snapshot:
+        snap_path = snap_dir / (stem + '.json')
+        if snap_path.exists() or (snap_dir / (stem + '.md')).exists():
+            try:
+                old = json.loads(snap_path.read_text(encoding='utf-8'))
+                old_url = old.get('article', {}).get('url')
+            except (OSError, ValueError):
+                old_url = None
+            if data.get('comment_error'):
+                raise SystemExit('留言获取失败，保留已有快照')
+            if not old_url or archive.sanitize_url(old_url) != meta['url']:
+                if not confirm_warning('同名快照的原文链接无法确认，是否保留旧快照并另存新副本？'):
+                    raise SystemExit('已取消归档')
+                original_stem = stem
+                number = 2
+                while any((snap_dir / (stem + ext)).exists() for ext in ('.json', '.md')):
+                    stem = '%s_%d' % (original_stem, number)
+                    number += 1
         snap_dir.mkdir(parents=True, exist_ok=True)
-        snap = dict(data, fetched_at=time.strftime('%Y-%m-%d %H:%M:%S'),
+        snap = dict(data, article={k: meta.get(k) for k in ('title', 'account', 'author', 'date', 'url', 'biz', 'ip_location')}, fetched_at=time.strftime('%Y-%m-%d %H:%M:%S'),
                     input_kind=Path(source_path).suffix.lower() if source_path else '')
         (snap_dir / (stem + '.json')).write_text(
             json.dumps(snap, ensure_ascii=False, indent=1), encoding='utf-8')
@@ -120,7 +163,7 @@ def emit(meta, data, slug, out_dir, here, html_dir, assets_dir,
 
     res = None
     if not no_archive:
-        res = archive.archive(meta, data, slug, str(out_dir))
+        res = archive.archive(meta, data, slug, str(out_dir), paths=paths)
 
     # 归档成功后，把正文添加到腾讯文档《2026年》（只添加、不修改；失败不影响归档）
     doc_res = None

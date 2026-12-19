@@ -11,8 +11,13 @@ from html import unescape
 from datetime import datetime
 from urllib.parse import urljoin, urlsplit
 
+from pathlib import Path
+
 import requests
 from bs4 import BeautifulSoup
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "common"))
+from ip_location import extract_ip_location, location_suffix
 
 UA = ("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 "
       "(KHTML, like Gecko) Mobile/15E148 MicroMessenger/8.0.44(0x18002c2b) "
@@ -142,12 +147,13 @@ def fetch(url: str, timeout: int = 20, retries: int = 3, *, redirect_host=None) 
     paras = _paragraphs(content)
     return dict(title=title, author=author, real_author=real_author,
                 biz=_var(html, '__biz') or _var(html, 'biz'), date=date,
-                publish_at=publish_at, body_html=body_html, paragraphs=paras)
+                publish_at=publish_at, ip_location=extract_ip_location(html),
+                body_html=body_html, paragraphs=paras)
 
 
 def to_markdown(meta: dict) -> str:
     parts = ['# ' + meta['title'],
-             '> %s  %s' % (meta['author'], meta['date']),
+             '> %s  %s%s' % (meta['author'], meta['date'], location_suffix(meta.get('ip_location'))),
              '> 原文地址：' + meta['url']]
     parts += [p for p in meta['paragraphs'] if p.strip()]
     return '\n\n'.join(parts) + '\n'

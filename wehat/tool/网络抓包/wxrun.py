@@ -91,15 +91,16 @@ def ensure_auth(timeout: int, allow_prepare: bool) -> bool:
 
 def fetch(url: str):
     print(f"\n抓取：{mask(url)}")
-    r = _run([FC, "fetch", url])
+    r = subprocess.run([PY, FC, "fetch", url], cwd=str(HERE), stdout=subprocess.PIPE, text=True)
     sys.stdout.write(r.stdout or "")
-    sys.stderr.write(r.stderr or "")
+    if r.returncode != 0:
+        return None
     m = re.search(r"JSON:\s*(\S+)", r.stdout or "")
     return m.group(1) if m else None
 
 
 def archive(snap: str, url: str, date: str | None, title: str | None, short: str | None = None,
-            no_doc: bool = False):
+            no_doc: bool = False, ip_location: str | None = None):
     data = json.load(open(snap, encoding="utf-8"))
     art = data.get("article", {})
     if not date:
@@ -114,9 +115,9 @@ def archive(snap: str, url: str, date: str | None, title: str | None, short: str
         cmd.append(title)
     if no_doc:
         cmd.append("--no-doc")
-    r = subprocess.run(cmd, cwd=str(HERE), capture_output=True, text=True)
-    sys.stdout.write(r.stdout or "")
-    sys.stderr.write(r.stderr or "")
+    if ip_location:
+        cmd += ["--ip-location", ip_location]
+    r = subprocess.run(cmd, cwd=str(HERE), text=True)
     return r.returncode == 0
 
 
@@ -125,6 +126,7 @@ def main() -> int:
     ap.add_argument("url", nargs="?", help="文章链接（短链即可）")
     ap.add_argument("--date", help="发布日期 YYYY-MM-DD（默认从文章读）")
     ap.add_argument("--title", help="标题（默认从文章读）")
+    ap.add_argument("--ip-location", help="手动补录文章 IP 属地")
     ap.add_argument("--timeout", type=int, default=180, help="prepare 等待秒数")
     ap.add_argument("--with-prepare", action="store_true", help="登录态失效时，就地跑 prepare（交互式）")
     ap.add_argument("--skip-auth", action="store_true", help="跳过登录态检查，直接抓")
@@ -149,7 +151,7 @@ def main() -> int:
         print("  若已是完整链接仍失败：多半是登录态过期，重跑 prepare。", file=sys.stderr)
         return 1
 
-    if not archive(snap, url, args.date, args.title, args.short_url, args.no_doc):
+    if not archive(snap, url, args.date, args.title, args.short_url, args.no_doc, args.ip_location):
         print("\n✗ 归档失败。", file=sys.stderr)
         return 1
 

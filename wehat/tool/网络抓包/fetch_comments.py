@@ -40,6 +40,9 @@ from urllib.parse import parse_qs, urlencode, urlparse
 
 import requests
 import reader_avatars
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common"))
+from accounts import choose_account, GOLD, confirm_warning
+from ip_location import extract_ip_location, clean_location
 from bs4 import BeautifulSoup
 
 DESKTOP_UA = (
@@ -343,7 +346,8 @@ def extract_article_body(article_html: str) -> tuple[str, dict[str, Any]]:
 
     返回 (body_html, meta)。meta 包含作者、发布时间和被移除的嵌入块列表。
     """
-    meta: dict[str, Any] = {"author": "", "published_at": "", "embeds_removed": []}
+    meta: dict[str, Any] = {"author": "", "published_at": "", "embeds_removed": [],
+                            "ip_location": extract_ip_location(article_html)}
     _, nick = extract_meta(article_html)
     meta["author"] = nick
 
@@ -570,6 +574,7 @@ def render_html(data: dict[str, Any]) -> str:
     url = esc(article.get("url"))
     author = esc(article.get("author") or "")
     published_at = esc(article.get("published_at") or "")
+    ip_location = esc(clean_location(article.get("ip_location")))
     body_html = article.get("body_html") or "<p>正文未能提取，请查看原文。</p>"
     removed_count = len(article.get("embeds_removed") or [])
     fetched_at = esc(data["fetched_at"])
@@ -654,6 +659,7 @@ footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--line);color:v
 <div class="meta">
 {('<span>' + author + '</span>') if author else ''}
 {('<span>发布时间：' + published_at + '</span>') if published_at else ''}
+{('<span>IP 属地：' + ip_location + '</span>') if ip_location else ''}
 <span>抓取时间：{fetched_at}</span>
 <span>留言 {total}</span>
 </div>
@@ -1018,6 +1024,7 @@ def cmd_prepare(args: argparse.Namespace) -> None:
 def collect_article(session, url, auth_store, *, limit=100, max_pages=10, allow_missing_comments=False):
     """Fetch one article and its visible comments without writing a snapshot."""
     params, html, final_url = resolve_article(session, url)
+    initial_ip_location = extract_ip_location(html)
     # 链接未带登录参数时，按 __biz 从缓存补齐；补齐后用登录态重新取一次页面，
     # 因为匿名请求可能落到验证页，拿不到 comment_id 和正文。
     biz = params.get("__biz", "")
@@ -1061,6 +1068,7 @@ def collect_article(session, url, auth_store, *, limit=100, max_pages=10, allow_
         data["comment_error"] = comment_error
     body_html, article_meta = extract_article_body(html)
     data["article"].update(article_meta)
+    data["article"]["ip_location"] = article_meta.get("ip_location") or initial_ip_location
     data["article"]["account"] = nick
     data["article"]["real_author"] = html_lib.unescape(_first([
         r'var\s+author\s*=\s*htmlDecode\(\s*["\']([^"\']*)["\']',
@@ -1126,13 +1134,37 @@ def cmd_fetch(args: argparse.Namespace) -> None:
                     "  注意：微信「复制链接」现在只给短链，不带 key，不能用于免 prepare 抓取。",
                     file=sys.stderr,
                 )
-        if data["article"].get("account") in ("天机奇谈", "天玑奇谈"):
-            article_out = out_dir / "天机奇谈"
-        else:
-            article_out = out_dir
+        account = choose_account(data["article"])
+        article_out = out_dir if account == GOLD else out_dir / account.directory
+        stem = safe_filename(title or "article")
+        snapshot = article_out / f"{stem}.json"
+        any_output = any((article_out / f"{stem}{ext}").exists() for ext in (".json", ".md", ".html"))
+        if any_output:
+            try:
+                old = json.loads(snapshot.read_text(encoding="utf-8"))
+                same = bool(public_url and sanitize_url(old.get("article", {}).get("url", "")) == sanitize_url(public_url))
+            except (OSError, ValueError):
+                same = False
+            if comment_error:
+                raise FetchError("留言获取失败，保留已有快照")
+            if same:
+                old_ip = clean_location(old.get("article", {}).get("ip_location"))
+                new_ip = clean_location(data["article"].get("ip_location"))
+                if not new_ip:
+                    data["article"]["ip_location"] = old_ip
+                elif old_ip and old_ip != new_ip:
+                    if not confirm_warning(f"同一文章快照 IP 属地从「{old_ip}」变为「{new_ip}」，是否继续？"):
+                        raise FetchError("已取消保存快照")
+            if not same:
+                if not confirm_warning(f"检测到同名快照 {stem}，原文链接不同或无法核实。是否保留旧快照并另存新副本？"):
+                    raise FetchError("已取消保存快照")
+                original_stem = stem
+                number = 2
+                while any((article_out / f"{stem}{ext}").exists() for ext in (".json", ".md", ".html")):
+                    stem = f"{original_stem}_{number}"
+                    number += 1
         article_out.mkdir(parents=True, exist_ok=True)
         reader_avatars.save_avatars(data["comments"], article_out, "network")
-        stem = safe_filename(title or "article")
         md_block = render_markdown(data)
 
         if args.format in ("json", "both", "all"):
@@ -1141,8 +1173,10 @@ def cmd_fetch(args: argparse.Namespace) -> None:
             print(f"  JSON: {json_path}")
         if args.format in ("md", "both", "all"):
             md_path = article_out / f"{stem}.md"
+            ip_location = clean_location(data["article"].get("ip_location"))
+            ip_line = f"- IP 属地：{ip_location}\n" if ip_location else ""
             md_path.write_text(
-                f"# {title or '微信文章评论'}\n\n- 原文：{public_url}\n- 抓取时间：{data['fetched_at']}\n\n---\n\n{md_block}\n",
+                f"# {title or '微信文章评论'}\n\n- 原文：{public_url}\n{ip_line}- 抓取时间：{data['fetched_at']}\n\n---\n\n{md_block}\n",
                 encoding="utf-8",
             )
             print(f"  Markdown: {md_path}")
@@ -1155,7 +1189,7 @@ def cmd_fetch(args: argparse.Namespace) -> None:
             html_path = article_out / f"{stem}.html"
             html_path.write_text(render_html(data), encoding="utf-8")
             print(f"  HTML: {html_path}")
-        if args.append_to:
+        if args.append_to and not comment_error:
             append_to_archive(Path(args.append_to).expanduser().resolve(), md_block)
 
         print(f"  评论数：{data['total']}")

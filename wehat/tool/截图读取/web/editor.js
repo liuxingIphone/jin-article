@@ -58,6 +58,7 @@ async function request(path, content, headers = {}) {
   if (!response.ok) {
     const error = new Error(result.error);
     error.status = response.status;
+    error.action = result.action;
     throw error;
   }
   return result;
@@ -118,6 +119,12 @@ function showDraft(result) {
   draftDirty = false;
   byId('title').value = result.meta.title;
   byId('date').value = result.meta.date;
+  byId('ip-location').value = result.meta.ip_location || '';
+  const account = byId('account');
+  const detected = result.meta.account || result.meta.author || '';
+  account.value = ['金渐成','天玑'].includes(detected) ? '金渐成' :
+    ['天机奇谈','天玑奇谈','奇谈Sir'].includes(detected) ? '天机奇谈' : '';
+  account.disabled = Boolean(account.value);
   body.innerHTML = result.meta.body_html;
   const sourceImage = byId('source-image');
   if (sourceImage) {
@@ -260,30 +267,38 @@ byId('review-save').addEventListener('click', async () => {
   if (busy || !draft) return;
   const title = byId('title').value.trim();
   const date = byId('date').value;
+  if (!byId('account').value) {
+    message('save-status', '公众号未识别，请先选择公众号', true);
+    return;
+  }
   if (!title || !date) {
     message('save-status', '请填写文章标题和发布日期', true);
     return;
   }
   const check = draft.comments.count_check;
-  const warning = draft.comment_warning ? ' 留言未核实，本次只保存已取得的内容。' :
+  const warning = draft.comments.comment_error ? ' 留言获取失败，已有归档将受到保护。' : draft.comment_warning ? ' 留言未核实，本次只保存已取得的内容。' :
     (check && check.status !== 'matched' ? ' 留言数量仍待核对。' : '');
-  if (!await confirmAction('保存到本地归档？', date + ' · ' + title + warning)) return;
-  const payload = {id: draft.id, title, date, body: body.innerHTML,
+  if (!await confirmAction('保存到本地归档？', date + ' · ' + title + warning + (draft.comments.time_warning ? ' ' + draft.comments.time_warning : ''))) return;
+  const payload = {id: draft.id, title, date, account: byId('account').value, ip_location: byId('ip-location').value.trim(), body: body.innerHTML,
                    comments: commentInputs.map((input) => input.value), confirmed: true};
   setBusy(true);
   message('save-status', '正在保存…');
   try {
     let result;
-    try {
-      result = await request('/api/archive', JSON.stringify(payload), {'Content-Type': 'application/json'});
-    } catch (error) {
-      if (error.status !== 409) throw error;
-      if (!await confirmAction('覆盖同名归档？', error.message)) {
-        message('save-status', '已取消归档');
-        return;
+    while (true) {
+      try {
+        result = await request('/api/archive', JSON.stringify(payload), {'Content-Type': 'application/json'});
+        break;
+      } catch (error) {
+        if (error.status !== 409) throw error;
+        const action = error.action === 'accept_ip_change' ? 'accept_ip_change' : 'replace';
+        if (payload[action]) throw error;
+        if (!await confirmAction('归档异常，请确认', error.message)) {
+          message('save-status', '已取消归档');
+          return;
+        }
+        payload[action] = true;
       }
-      payload.replace = true;
-      result = await request('/api/archive', JSON.stringify(payload), {'Content-Type': 'application/json'});
     }
     const preview = byId('archive-preview');
     preview.href = result.preview;

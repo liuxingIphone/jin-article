@@ -22,6 +22,7 @@ HTML_DIR = WECHAT / 'html' / '金渐成'
 ARTICLE_TPL = HTML_DIR / 'template' / 'article.html'
 sys.path.insert(0, str(WECHAT / 'tool' / 'common'))
 from accounts import resolve_account
+from ip_location import location_html
 
 AUTHOR_AVATAR = 'assets/author_avatar.jpg'
 DEFAULT_AVATAR = 'assets/default_avatar.svg'
@@ -94,6 +95,7 @@ def render(meta, data, out_dir):
     page = fill(ARTICLE_TPL.read_text(encoding='utf-8'), {
         'TITLE': esc(title), 'DATE': esc(meta.get('date')),
         'ACCOUNT': esc(name), 'AUTHOR': esc(author),
+        'IP_LOCATION': location_html(meta.get('ip_location')),
         'BODY': meta.get('body_html') or '', 'URL': esc(meta.get('url')),
         'TOTAL': str(total), 'COMMENTS': section,
         'COMMENT_STATUS': '（未取得留言）' if data.get('comment_warning') and not total else '',
@@ -127,13 +129,14 @@ def main():
     ap.add_argument('--title', default='')
     ap.add_argument('--date', default='')
     ap.add_argument('--url', default='')
+    ap.add_argument('--ip-location', default='')
     a = ap.parse_args()
     data = json.load(open(os.path.join(a.comments_dir, 'comments.json'), encoding='utf-8'))
     body = ''
     bp = os.path.join(a.comments_dir, 'body.html')
     if os.path.exists(bp):
         body = open(bp, encoding='utf-8').read()
-    r = render(dict(title=a.title, date=a.date, url=a.url, body_html=body), data, a.comments_dir)
+    r = render(dict(title=a.title, date=a.date, url=a.url, body_html=body, ip_location=a.ip_location), data, a.comments_dir)
     print('留言 %d（主评 %d / 回复 %d）' % (r['total'], r['main'], r['rep']))
     print(r['page'])
     print(r['comments_only'])

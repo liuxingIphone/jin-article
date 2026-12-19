@@ -35,7 +35,8 @@ BASE = Path(__file__).resolve().parents[2]          # wehat/（脚本在 wehat/t
 TOOLS = BASE / "tool" / "截图读取" / "tools"        # 共用的腾讯文档同步脚本所在目录
 sys.path.insert(0, str(TOOLS))
 sys.path.insert(0, str(BASE / "tool" / "common"))
-from accounts import GOLD, resolve_account, preserve_manual_comments, article_paths
+from accounts import GOLD, resolve_account, preserve_manual_comments, article_paths, ArchiveConflict, confirm_warning, choose_account
+from ip_location import LocationConflict, reconcile_location, location_suffix, location_html
 
 MD_DIR = BASE / "md" / "天玑全集" / "金渐成"
 HTML_DIR = BASE / "html" / "金渐成"
@@ -158,12 +159,13 @@ def write_index(articles, account=GOLD):
     (account.html_dir / "index.html").write_text(fill(INDEX_TPL, {"ARTICLES": art_list_js, "DIRECTORY": esc(account.directory)}), encoding="utf-8")
 
 
-def generate(snap_path, date_str, clean_url, title=None, no_doc=False):
+def generate(snap_path, date_str, clean_url, title=None, no_doc=False, ip_location=None):
     clean_url = sanitize_url(clean_url)   # 兜底：无论传进来什么，凭据都不会落盘
     d = json.load(open(snap_path, encoding="utf-8"))
     art = d["article"]
-    account = resolve_account(art, legacy=True)
-    account.prepare_assets()
+    if ip_location is not None:
+        art["ip_location"] = ip_location
+    account = choose_account(art, legacy=True)
     md_dir, html_dir = account.md_dir, account.html_dir
     account_name, author_name = account.attribution(art)
     title = title or art["title"]
@@ -194,11 +196,27 @@ def generate(snap_path, date_str, clean_url, title=None, no_doc=False):
             md_lines.extend([f"{r['author']}{rsuffix}{r['time']}", "", strip_emoji(r["content"]), ""])
     while md_lines and md_lines[-1] == "":
         md_lines.pop()
+    try:
+        md_out, art_out = article_paths(account, date_str, title, file_stem, clean_url)
+    except ArchiveConflict as exc:
+        if d.get("comment_error"):
+            print("评论获取失败且发现已有归档，取消写入：", exc, file=sys.stderr)
+            return False
+        if not confirm_warning(str(exc)):
+            return False
+        md_out, art_out = article_paths(account, date_str, title, file_stem, clean_url, allow_conflict=True)
+    if d.get("comment_error") and (md_out.exists() or art_out.exists()):
+        print("评论获取失败，保留已有归档:", md_out, art_out, file=sys.stderr)
+        return False
+    try:
+        ip_location = reconcile_location(art.get("ip_location"), (md_out, art_out))
+    except LocationConflict as exc:
+        if not confirm_warning(str(exc)):
+            return False
+        ip_location = reconcile_location(art.get("ip_location"), (md_out, art_out), accept_change=True)
+    md_lines[2] += location_suffix(ip_location)
+    account.prepare_assets()
     md_dir.mkdir(parents=True, exist_ok=True)
-    md_out, art_out = article_paths(account, date_str, title, file_stem, clean_url)
-    if d.get("comment_error") and md_out.exists() and art_out.exists() and "（未取得留言）" not in art_out.read_text(encoding="utf-8"):
-        print("评论获取失败，保留已有归档:", md_out)
-        return
     md_out.write_text(preserve_manual_comments(md_out, "\n".join(md_lines) + "\n"), encoding="utf-8")
 
     # ---------- 文章页：固定模板 + 相对路径头像 ----------
@@ -211,6 +229,7 @@ def generate(snap_path, date_str, clean_url, title=None, no_doc=False):
         "TITLE": esc(title),
         "DATE": esc(date_str),
         "ACCOUNT": esc(account_name), "AUTHOR": esc(author_name),
+        "IP_LOCATION": location_html(ip_location),
         "BODY": body_html,
         "URL": esc(clean_url),
         "TOTAL": total,
@@ -257,11 +276,19 @@ if __name__ == "__main__":
         i = argv.index("--short-url")
         short_url = argv[i + 1] if i + 1 < len(argv) else None
         del argv[i:i + 2]
+    ip_location = None
+    if "--ip-location" in argv:
+        i = argv.index("--ip-location")
+        if i + 1 >= len(argv):
+            sys.exit("--ip-location 需要属地名称")
+        ip_location = argv[i + 1]
+        del argv[i:i + 2]
     no_doc = "--no-doc" in argv
     if no_doc:
         argv.remove("--no-doc")
     if len(argv) < 3:
         print(__doc__)
         sys.exit(1)
-    generate(argv[0], argv[1], short_url or argv[2], argv[3] if len(argv) > 3 else None,
-             no_doc=no_doc)
+    if generate(argv[0], argv[1], short_url or argv[2], argv[3] if len(argv) > 3 else None,
+                no_doc=no_doc, ip_location=ip_location) is False:
+        sys.exit(1)

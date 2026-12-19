@@ -44,9 +44,10 @@ CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; "
 
 
 class EditorError(ValueError):
-    def __init__(self, message, status=400):
+    def __init__(self, message, status=400, action=None):
         super().__init__(message)
         self.status = status
+        self.action = action
 
 
 def article_url(value):
@@ -154,7 +155,7 @@ class Editor:
                 anchor = datetime.fromtimestamp(int(modified) / 1000)
             except (ValueError, OverflowError, OSError):
                 anchor = None
-            run.time_fix.apply(data, folder / 'source.png', meta['title'], anchor=anchor)
+            run.time_fix.apply(data, folder / 'source.png', meta['title'], anchor=anchor, meta=meta)
             prefix = '/draft/' + ident + '/'
             for item in data['items']:
                 for row in [item, *item['replies']]:
@@ -165,7 +166,7 @@ class Editor:
             shutil.rmtree(folder)
             raise
         self.drafts[ident] = draft
-        return {'id': ident, 'meta': {key: meta[key] for key in ('title', 'date', 'body_html', 'author')},
+        return {'id': ident, 'meta': {key: meta[key] for key in ('title', 'date', 'body_html', 'author', 'account', 'ip_location')},
                 'comments': data, 'source': prefix + 'source', 'missing_body': not meta['body_html']}
 
     @staticmethod
@@ -196,6 +197,9 @@ class Editor:
                 raise ValueError
         except ValueError:
             raise EditorError('请选择有效的文章发布日期') from None
+        from ip_location import clean_location, reconcile_location, LocationConflict
+        if 'ip_location' in payload:
+            meta['ip_location'] = clean_location(checked_text(payload, 'ip_location', 80))
         body = clean_body(checked_text(payload, 'body', MAX_EDIT))
         paragraphs = meta['paragraphs'] if str(body) == meta['body_html'] else editor_paragraphs(body)
         meta.update(title=title, date=raw_date, body_html=str(body),
@@ -212,15 +216,36 @@ class Editor:
         if payload.get('confirmed') is not True:
             raise EditorError('请先确认归档')
         slug = raw_date + '_' + pipeline.safe_name(title)
+        from accounts import assign_account
         try:
-            account = archive.resolve_account(meta)
+            try:
+                account = archive.resolve_account(meta)
+            except ValueError:
+                account = assign_account(meta, payload.get('account', ''))
+            if payload.get('account') and payload['account'] != account.directory:
+                raise ValueError('指定公众号与原文公众号不一致')
+            try:
+                paths = archive.archive_paths(raw_date, title, slug, account, meta.get("url", ""))
+            except archive.ArchiveConflict as exc:
+                if data.get('comment_error'):
+                    raise EditorError('留言获取失败，保留已有归档', 422) from None
+                if payload.get('replace') is not True:
+                    raise EditorError(str(exc), 409) from None
+                paths = archive.archive_paths(raw_date, title, slug, account, meta.get("url", ""), allow_conflict=True)
+        except EditorError:
+            raise
         except ValueError as exc:
             raise EditorError(str(exc), 422) from None
-        if any(path.exists() for path in archive.archive_paths(raw_date, title, slug, account, meta.get("url", ""))):
+        if any(path.exists() for path in paths):
             if data.get('comment_error'):
                 raise EditorError('留言获取失败，请重新获取留言后再覆盖已有归档', 422)
             if payload.get('replace') is not True:
                 raise EditorError('已有同日期同标题的归档，是否覆盖？', 409)
+
+        try:
+            meta['ip_location'] = reconcile_location(meta.get('ip_location'), paths, accept_change=payload.get('accept_ip_change') is True)
+        except LocationConflict as exc:
+            raise EditorError(str(exc), 409, action='accept_ip_change') from None
 
         folder = self.work / ident
         output = folder / 'review'
@@ -236,7 +261,7 @@ class Editor:
                 row['avatar'] = 'assets/avatars/' + raw_date + '/' + Path(avatar).name
         pipeline.emit(meta, data, slug, output, ROOT, run.HTML_DIR, ROOT / 'assets',
                       no_archive=True, write_snapshot=False, no_doc=True, verbose=False)
-        result = archive.archive(meta, data, slug, output)
+        result = archive.archive(meta, data, slug, output, paths=paths)
         if not result['ok']:
             raise EditorError(result['reason'], 500)
         return {'html': result['html'], 'md': result['md'],
@@ -301,7 +326,7 @@ class Handler(BaseHTTPRequestHandler):
                             return
             raise EditorError('未找到页面或文件', 404)
         except EditorError as exc:
-            self.send_json({'error': str(exc)}, exc.status)
+            self.send_json({'error': str(exc), 'action': exc.action}, exc.status)
 
     def read_request(self, maximum):
         if self.headers.get('Transfer-Encoding') or not (length := self.headers.get('Content-Length', '')).isdigit():
@@ -349,7 +374,7 @@ class Handler(BaseHTTPRequestHandler):
                 result = self.handle_extra_post()
             self.send_json(result)
         except EditorError as exc:
-            self.send_json({'error': str(exc)}, exc.status)
+            self.send_json({'error': str(exc), 'action': exc.action}, exc.status)
         except PermissionError as exc:
             self.send_json({'error': '写入或读取被 macOS 拒绝，请检查运行终端的「文件与文件夹」权限。'
                                      f'受限位置：{exc.filename or "归档目录"}'}, 500)

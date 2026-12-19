@@ -446,6 +446,8 @@ def parse(img_path, lines_json, out_dir, avatar_key, main_x=None, anchor_h=None,
         emoji_policy='全部丢弃，不设占位符',
         items=items, dropped=dropped,
         count_check=dict(expected=expected_count, actual=actual_count, status=count_status))
+    if actual_count == 0 and expected_count != 0:
+        data['comment_error'] = '未识别到留言，无法确认留言获取成功'
     with open(os.path.join(out_dir, 'comments.json'), 'w', encoding='utf-8') as f:
         json.dump(data, f, ensure_ascii=False, indent=1)
     return data

@@ -96,7 +96,8 @@ class NetworkEditor(Editor):
         meta = {
             'title': article['title'], 'date': article.get('published_at', '')[:10],
             'author': article.get('author', ''), 'account': article.get('account', ''),
-            'real_author': article.get('real_author', ''), 'biz': article.get('biz', ''), 'url': public, 'body_html': str(body),
+            'real_author': article.get('real_author', ''), 'biz': article.get('biz', ''),
+            'ip_location': article.get('ip_location', ''), 'url': public, 'body_html': str(body),
             'paragraphs': editor_paragraphs(body),
         }
         reader_avatars.save_avatars(fetched['comments'], self.work / ident, 'undated')
