@@ -21,10 +21,13 @@ import re
 import os
 import sys
 import html as htmlmod
+from pathlib import Path
 
 BASE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEF_MD = os.path.join(BASE, 'md', '天玑全集', '金渐成')
 DEF_OUT = os.path.join(BASE, 'html', '金渐成')
+sys.path.insert(0, os.path.join(BASE, 'tool', 'common'))
+from accounts import ACCOUNTS, SHARED_HTML
 
 TS_RE = r'\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}'
 HDR_RE = re.compile(r'^(?P<head>.+?)' + TS_RE + r'(?P<likes>\d*)\s*$')
@@ -273,7 +276,14 @@ def convert(md_path, out_dir, out_name=None, quiet=False):
 
     cm_html = '\n'.join(render_comment(c) for c in comments)
 
-    tpl_path = os.path.join(out_dir, 'template', 'article.html')
+    for config in ACCOUNTS:
+        if Path(md_path).parent.name == config.directory and config.directory != "金渐成":
+            account = config.name
+            author_name = config.author
+        if Path(out_dir).resolve() == config.html_dir.resolve():
+            config.prepare_assets()
+    os.makedirs(out_dir, exist_ok=True)
+    tpl_path = str(SHARED_HTML / "template" / "article.html")
     if os.path.exists(tpl_path):
         with open(tpl_path, encoding='utf-8') as f:
             tpl = f.read()
@@ -293,6 +303,7 @@ def convert(md_path, out_dir, out_name=None, quiet=False):
               .replace('__URL__', url)
               .replace('__BODY__', body_html)
               .replace('__TOTAL__', str(len(comments)))
+              .replace('__COMMENT_STATUS__', '')
               .replace('__COMMENTS__', cm_html))
     if '__ACCOUNT__' in out:
         out = out.replace('__ACCOUNT__', esc(account)).replace('__AUTHOR__', esc(author_name))
@@ -357,7 +368,8 @@ if __name__ == '__main__':
         sys.exit(0)
     if args[0] == '--batch':
         md_dir = args[1] if len(args) > 1 else DEF_MD
-        out_dir = args[2] if len(args) > 2 else DEF_OUT
+        inferred = next((config.html_dir for config in ACCOUNTS if Path(md_dir).name == config.directory), DEF_OUT)
+        out_dir = args[2] if len(args) > 2 else str(inferred)
         batch(md_dir, out_dir)
         sys.exit(0)
     name = None

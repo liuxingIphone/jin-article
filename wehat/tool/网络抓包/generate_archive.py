@@ -34,6 +34,9 @@ from bs4 import BeautifulSoup
 BASE = Path(__file__).resolve().parents[2]          # wehat/（脚本在 wehat/tool/网络抓包/）
 TOOLS = BASE / "tool" / "截图读取" / "tools"        # 共用的腾讯文档同步脚本所在目录
 sys.path.insert(0, str(TOOLS))
+sys.path.insert(0, str(BASE / "tool" / "common"))
+from accounts import GOLD, resolve_account, preserve_manual_comments, article_paths
+
 MD_DIR = BASE / "md" / "天玑全集" / "金渐成"
 HTML_DIR = BASE / "html" / "金渐成"
 TPL_DIR = HTML_DIR / "template"
@@ -74,7 +77,7 @@ def sanitize_url(url):
     p = urlparse(url)
     q = parse_qs(p.query)
     if p.path.startswith("/s/") and len(p.path) > 3:
-        return url
+        return p._replace(query="", fragment="").geturl()
     if all(k in q for k in PUBLIC_KEEP):
         kept = {k: q[k][0] for k in PUBLIC_KEEP}
         return "https://mp.weixin.qq.com/s?" + urlencode(kept, safe="=")
@@ -100,13 +103,14 @@ def fill(template_path, mapping):
     return txt
 
 
-def archive_avatar(row, source):
+def archive_avatar(row, source, html_dir=None):
+    html_dir = html_dir or HTML_DIR
     if row.get("is_author"):
         return AUTHOR_AVATAR
     path = row.get("avatar") or ""
     if re.fullmatch(r"assets/avatars/network/m[0-9]+[.]jpg", path):
         try:
-            target = HTML_DIR / path
+            target = html_dir / path
             target.parent.mkdir(parents=True, exist_ok=True)
             if not target.exists():
                 shutil.copyfile(source / path, target)
@@ -116,10 +120,10 @@ def archive_avatar(row, source):
     return DEFAULT_AVATAR
 
 
-def cm_block(row, source, indent=False):
+def cm_block(row, source, indent=False, html_dir=HTML_DIR):
     author, content, time = row["author"], row["content"], row["time"]
     is_author = row.get("is_author")
-    avatar = archive_avatar(row, source)
+    avatar = archive_avatar(row, source, html_dir)
     badge = '<span class="cm-badge">作者</span>' if is_author else ""
     cls = "cm cm-reply" if indent else "cm"
     return (
@@ -133,11 +137,12 @@ def cm_block(row, source, indent=False):
     )
 
 
-def load_articles():
+def load_articles(html_dir=HTML_DIR):
     """从 index.html 里读出 ARTICLES 数组。"""
-    if not INDEX_OUT.exists():
+    index_out = html_dir / "index.html"
+    if not index_out.exists():
         return []
-    txt = INDEX_OUT.read_text(encoding="utf-8")
+    txt = index_out.read_text(encoding="utf-8")
     m = re.search(r"const ARTICLES = (?=\[)", txt)
     if not m:
         return []
@@ -148,15 +153,19 @@ def load_articles():
         return []
 
 
-def write_index(articles):
+def write_index(articles, account=GOLD):
     art_list_js = json.dumps(articles, ensure_ascii=False, indent=2).replace("<", "\\u003c")
-    INDEX_OUT.write_text(fill(INDEX_TPL, {"ARTICLES": art_list_js}), encoding="utf-8")
+    (account.html_dir / "index.html").write_text(fill(INDEX_TPL, {"ARTICLES": art_list_js, "DIRECTORY": esc(account.directory)}), encoding="utf-8")
 
 
 def generate(snap_path, date_str, clean_url, title=None, no_doc=False):
     clean_url = sanitize_url(clean_url)   # 兜底：无论传进来什么，凭据都不会落盘
     d = json.load(open(snap_path, encoding="utf-8"))
     art = d["article"]
+    account = resolve_account(art, legacy=True)
+    account.prepare_assets()
+    md_dir, html_dir = account.md_dir, account.html_dir
+    account_name, author_name = account.attribution(art)
     title = title or art["title"]
     comments = d["comments"]
     total = d.get("total", len(comments))
@@ -169,11 +178,12 @@ def generate(snap_path, date_str, clean_url, title=None, no_doc=False):
     paras = [x.strip() for x in soup.get_text("\n", strip=True).split("\n") if x.strip()]
     body_md = "\n\n".join(paras)
 
-    file_stem = f"{date_str}_{title}"
+    safe_title = re.sub(r'[\\/:*?"<>|]+', "_", title).strip()[:60] or "untitled"
+    file_stem = f"{date_str}_{safe_title}"
 
     # ---------- md：纯文本，无图像 ----------
     md_lines = [
-        f"# {title}", "", f"天玑 金渐成 {date_str}", "",
+        f"# {title}", "", f"{account_name} {author_name} {date_str}", "",
         f"> 原文地址: [{clean_url}]({clean_url})", "", body_md, "",
     ]
     for c in comments:
@@ -184,42 +194,49 @@ def generate(snap_path, date_str, clean_url, title=None, no_doc=False):
             md_lines.extend([f"{r['author']}{rsuffix}{r['time']}", "", strip_emoji(r["content"]), ""])
     while md_lines and md_lines[-1] == "":
         md_lines.pop()
-    MD_DIR.mkdir(parents=True, exist_ok=True)
-    md_out = MD_DIR / f"[{date_str}]{title}.md"
-    md_out.write_text("\n".join(md_lines) + "\n", encoding="utf-8")
+    md_dir.mkdir(parents=True, exist_ok=True)
+    md_out, art_out = article_paths(account, date_str, title, file_stem, clean_url)
+    if d.get("comment_error") and md_out.exists() and art_out.exists() and "（未取得留言）" not in art_out.read_text(encoding="utf-8"):
+        print("评论获取失败，保留已有归档:", md_out)
+        return
+    md_out.write_text(preserve_manual_comments(md_out, "\n".join(md_lines) + "\n"), encoding="utf-8")
 
     # ---------- 文章页：固定模板 + 相对路径头像 ----------
     cm_html = []
     for c in comments:
-        cm_html.append(cm_block(c, Path(snap_path).parent))
+        cm_html.append(cm_block(c, Path(snap_path).parent, html_dir=html_dir))
         for r in c.get("replies", []):
-            cm_html.append(cm_block(r, Path(snap_path).parent, indent=True))
+            cm_html.append(cm_block(r, Path(snap_path).parent, indent=True, html_dir=html_dir))
     article_doc = fill(ARTICLE_TPL, {
         "TITLE": esc(title),
         "DATE": esc(date_str),
+        "ACCOUNT": esc(account_name), "AUTHOR": esc(author_name),
         "BODY": body_html,
         "URL": esc(clean_url),
         "TOTAL": total,
+        "COMMENT_STATUS": "（未取得留言）" if d.get("comment_error") else "",
         "COMMENTS": "\n".join(cm_html),
     })
-    HTML_DIR.mkdir(parents=True, exist_ok=True)
-    ASSETS.mkdir(parents=True, exist_ok=True)
-    art_out = HTML_DIR / f"{file_stem}.html"
     art_out.write_text(article_doc, encoding="utf-8")
 
     # ---------- 更新 index.html 目录清单 ----------
-    articles = load_articles()
-    if not any(a.get("file") == art_out.name for a in articles):
-        articles.append({"file": art_out.name, "title": title, "date": date_str})
-    write_index(articles)
+    articles = load_articles(html_dir)
+    entry = {"file": art_out.name, "title": title, "date": date_str, "url": clean_url}
+    for i, article in enumerate(articles):
+        if article.get("file") == art_out.name:
+            articles[i] = entry
+            break
+    else:
+        articles.append(entry)
+    write_index(articles, account)
 
     print("MD     :", md_out)
     print("ARTICLE:", art_out)
-    print("INDEX  :", INDEX_OUT)
+    print("INDEX  :", html_dir / "index.html")
     print("正文:", len(body_md), "字 | 评论/回复:", len(comments) + sum(len(c.get('replies', [])) for c in comments))
 
     # 把正文添加到腾讯文档《2026年》（只添加、不修改；失败不影响归档）
-    if not no_doc:
+    if not no_doc and account.sync_doc:
         try:
             import sync_tencent_doc
             doc_res = sync_tencent_doc.sync(title, date_str, clean_url, paras)

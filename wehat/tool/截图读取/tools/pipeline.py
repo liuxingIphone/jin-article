@@ -15,6 +15,7 @@ import time
 from pathlib import Path
 
 import archive
+from accounts import GOLD, resolve_account
 import fetch_body
 import parse_comments
 import render_comments
@@ -28,7 +29,7 @@ def safe_name(s, limit=60):
 
 def fetch_meta(url, title='', author='', date='', verbose=True, *, redirect_host=None):
     """正文只从链接取。取不到不中断，返回空正文的 meta（可只出留言区）。"""
-    meta = dict(title=title, author=author, date=date, url=url, publish_at='',
+    meta = dict(title=title, author=author, account='', date=date, url=url, publish_at='',
                 body_html='', paragraphs=[])
     if url:
         if verbose:
@@ -36,6 +37,7 @@ def fetch_meta(url, title='', author='', date='', verbose=True, *, redirect_host
         try:
             got = fetch_body.fetch(url, redirect_host=redirect_host)
             meta.update(title=title or got['title'], author=author or got['author'],
+                        account=got['author'], real_author=author or got.get('real_author') or '', biz=got.get('biz') or '',
                         date=date or got['date'], publish_at=got.get('publish_at', ''),
                         body_html=got['body_html'],
                         paragraphs=got['paragraphs'], url=url)
@@ -62,6 +64,7 @@ def emit(meta, data, slug, out_dir, here, html_dir, assets_dir,
     assets_dir —— 入口自带的 assets/（归档目录缺文件时回退用）
     source_path—— 原始输入（截图或 PDF），keep_source 时才存进快照
     """
+    meta = dict(meta, url=archive.sanitize_url(meta.get('url') or ''))
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -84,7 +87,7 @@ def emit(meta, data, slug, out_dir, here, html_dir, assets_dir,
     (out_dir / 'comments.md').write_text(
         parse_comments.to_markdown(data), encoding='utf-8')
     (out_dir / 'meta.json').write_text(
-        json.dumps({k: meta.get(k) for k in ('title', 'author', 'date', 'url', 'paragraphs')},
+        json.dumps({k: meta.get(k) for k in ('title', 'author', 'account', 'real_author', 'biz', 'date', 'url', 'paragraphs')},
                    ensure_ascii=False, indent=1), encoding='utf-8')
 
     dst_assets = out_dir / 'assets'
@@ -100,6 +103,9 @@ def emit(meta, data, slug, out_dir, here, html_dir, assets_dir,
 
     # 原始快照：与网络抓包 comments/ 同规格；按文章名覆盖，同一篇只留最新
     snap_dir = Path(here) / 'comments'
+    account = resolve_account(meta, legacy=True)
+    if account != GOLD:
+        snap_dir = snap_dir / account.directory
     stem = slug if meta.get('title') else ''
     if stem and write_snapshot:
         snap_dir.mkdir(parents=True, exist_ok=True)
@@ -118,7 +124,7 @@ def emit(meta, data, slug, out_dir, here, html_dir, assets_dir,
 
     # 归档成功后，把正文添加到腾讯文档《2026年》（只添加、不修改；失败不影响归档）
     doc_res = None
-    if res and res.get('ok') and not no_doc:
+    if res and res.get('ok') and not no_doc and resolve_account(meta, legacy=True).sync_doc:
         if verbose:
             print('  同步腾讯文档...')
         doc_res = sync_tencent_doc.sync(

@@ -132,7 +132,7 @@ def fetch(url: str, timeout: int = 20, retries: int = 3, *, redirect_host=None) 
             img.attrs.pop(attr, None)
 
     title = _var(html, 'msg_title') or (soup.title.get_text(strip=True) if soup.title else '')
-    author = _var(html, 'nickname')
+    author = _var(html, 'nickname') or _var(html, 'nick_name')
     ct = _var(html, 'ct')
     date = _ct_to_date(ct)
     publish_at = _ct_to_datetime(ct)
@@ -140,7 +140,8 @@ def fetch(url: str, timeout: int = 20, retries: int = 3, *, redirect_host=None) 
 
     body_html = content.decode_contents().strip()
     paras = _paragraphs(content)
-    return dict(title=title, author=author, real_author=real_author, date=date,
+    return dict(title=title, author=author, real_author=real_author,
+                biz=_var(html, '__biz') or _var(html, 'biz'), date=date,
                 publish_at=publish_at, body_html=body_html, paragraphs=paras)
 
 

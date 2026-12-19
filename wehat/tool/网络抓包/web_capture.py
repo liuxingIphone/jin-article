@@ -95,7 +95,8 @@ class NetworkEditor(Editor):
         prefix = '/draft/' + ident + '/'
         meta = {
             'title': article['title'], 'date': article.get('published_at', '')[:10],
-            'author': article.get('author', ''), 'url': public, 'body_html': str(body),
+            'author': article.get('author', ''), 'account': article.get('account', ''),
+            'real_author': article.get('real_author', ''), 'biz': article.get('biz', ''), 'url': public, 'body_html': str(body),
             'paragraphs': editor_paragraphs(body),
         }
         reader_avatars.save_avatars(fetched['comments'], self.work / ident, 'undated')
@@ -110,7 +111,8 @@ class NetworkEditor(Editor):
                        if not fetched['comment_id'] else '微信未返回可用的留言数据。' + AUTH_HELP)
         elif not items:
             warning = '微信返回了 0 条留言。若原文可见留言，请准备登录态后重试。'
-        data = {'items': items, 'source': 'network', 'comment_warning': warning}
+        data = {'items': items, 'source': 'network', 'comment_warning': warning,
+                'comment_error': bool(fetched.get('comment_error'))}
         (self.work / ident).mkdir(exist_ok=True)
         self.drafts[ident] = (meta, data, 'undated')
         return {'id': ident, 'meta': meta, 'comments': data, 'comment_warning': warning,

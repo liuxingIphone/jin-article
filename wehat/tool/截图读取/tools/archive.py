@@ -27,6 +27,8 @@ CAPTURE = WECHAT / 'tool' / '网络抓包'
 sys.path.insert(0, str(CAPTURE))
 from generate_archive import sanitize_url, load_articles, write_index  # noqa: E402
 
+from accounts import GOLD, resolve_account, preserve_manual_comments, article_paths
+
 MD_DIR = WECHAT / 'md' / '天玑全集' / '金渐成'
 HTML_DIR = WECHAT / 'html' / '金渐成'
 AV_DIR = HTML_DIR / 'assets' / 'avatars'
@@ -38,17 +40,17 @@ def safe_name(s, limit=60):
     return s[:limit] or 'untitled'
 
 
-def pick_avatar_dir(date, slug):
+def pick_avatar_dir(date, slug, avatar_dir=AV_DIR):
     """头像目录按日期分。同一天发了两篇时退化为 日期-2/日期-3，不互相覆盖。
 
     目录里的 _source.txt 记着属主 slug，据此判断是否是同一篇。
     """
-    base = AV_DIR / date
+    base = avatar_dir / date
     cand, n = base, 1
     while cand.exists() and (cand / SOURCE_MARK).exists() \
             and (cand / SOURCE_MARK).read_text(encoding='utf-8').strip() != slug:
         n += 1
-        cand = AV_DIR / ('%s-%d' % (date, n))
+        cand = avatar_dir / ('%s-%d' % (date, n))
     return cand
 
 
@@ -58,7 +60,9 @@ def build_md(meta, data, clean_url):
     md 是纯文本，不放头像路径；历史 md 没记头像，这里也不加。
     """
     title = meta.get('title') or ''
-    lines = ['# ' + title, '', '天玑 金渐成 %s' % (meta.get('date') or ''), '',
+    account = resolve_account(meta, legacy=True)
+    name, author = account.attribution(meta)
+    lines = ['# ' + title, '', '%s %s %s' % (name, author, meta.get('date') or ''), '',
              '> 原文地址: [%s](%s)' % (clean_url, clean_url), '']
     paras = [p.strip() for p in (meta.get('paragraphs') or []) if p.strip()]
     if paras:
@@ -76,9 +80,8 @@ def build_md(meta, data, clean_url):
     return '\n'.join(lines) + '\n'
 
 
-def archive_paths(date, title, slug):
-    return (MD_DIR / ('[%s]%s.md' % (date, safe_name(title))),
-            HTML_DIR / ('%s.html' % slug))
+def archive_paths(date, title, slug, account=GOLD, url=''):
+    return article_paths(account, date, title, slug, sanitize_url(url))
 
 
 def archive(meta, data, slug, out_dir):
@@ -86,21 +89,23 @@ def archive(meta, data, slug, out_dir):
     date = meta.get('date') or 'undated'
     clean_url = sanitize_url(meta.get('url') or '')
 
-    md_path, html_path = archive_paths(date, title, slug)
+    account = resolve_account(meta, legacy=not meta.get("url") or "account" not in meta)
+    md_path, html_path = archive_paths(date, title, slug, account, clean_url)
     page_src = Path(out_dir) / 'page.html'
     if not page_src.exists():
         return dict(ok=False, reason='缺 page.html，先跑出稿')
 
     overwritten = [p.name for p in (md_path, html_path) if p.exists()]
     src_av = Path(out_dir) / 'assets' / 'avatars' / date
-    dst_av = pick_avatar_dir(date, slug)
+    account.prepare_assets()
+    dst_av = pick_avatar_dir(date, html_path.stem, account.html_dir / "assets" / "avatars")
 
     # 1) md
-    MD_DIR.mkdir(parents=True, exist_ok=True)
-    md_path.write_text(build_md(meta, data, clean_url), encoding='utf-8')
+    account.md_dir.mkdir(parents=True, exist_ok=True)
+    md_path.write_text(preserve_manual_comments(md_path, build_md(meta, data, clean_url)), encoding='utf-8')
 
     # 2) 同日多篇各自引用自己的归档头像目录。
-    HTML_DIR.mkdir(parents=True, exist_ok=True)
+    account.html_dir.mkdir(parents=True, exist_ok=True)
     if dst_av.name == date:
         shutil.copy2(page_src, html_path)
     else:
@@ -115,23 +120,23 @@ def archive(meta, data, slug, out_dir):
             shutil.rmtree(dst_av)
         dst_av.parent.mkdir(parents=True, exist_ok=True)
         shutil.copytree(src_av, dst_av)
-        (dst_av / SOURCE_MARK).write_text(slug, encoding='utf-8')
+        (dst_av / SOURCE_MARK).write_text(html_path.stem, encoding='utf-8')
 
     # 4) 目录清单：按文件名 upsert，重跑不追加
-    articles = load_articles()
-    entry = {'file': html_path.name, 'title': title, 'date': date}
+    articles = load_articles(account.html_dir)
+    entry = {'file': html_path.name, 'title': title, 'date': date, 'url': clean_url}
     for i, a in enumerate(articles):
         if a.get('file') == html_path.name:
             articles[i] = entry
             break
     else:
         articles.append(entry)
-    write_index(articles)
+    write_index(articles, account)
 
     n_av = len(list(dst_av.glob('*.jpg'))) if dst_av.is_dir() else 0
     return dict(ok=True, md=str(md_path), html=str(html_path), avatars=n_av,
                 avatar_dir=str(dst_av), overwritten=overwritten,
-                index=str(HTML_DIR / 'index.html'))
+                index=str(account.html_dir / 'index.html'))
 
 
 if __name__ == '__main__':

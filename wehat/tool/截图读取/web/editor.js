@@ -129,7 +129,7 @@ function showDraft(result) {
   const check = result.comments.count_check;
   const main = result.comments.items.length;
   const replies = result.comments.items.reduce((total, item) => total + item.replies.length, 0);
-  let summary = '主评 ' + main + ' 条 · 回复 ' + replies + ' 条';
+  let summary = (result.meta.account || result.meta.author || '公众号未识别') + ' · 主评 ' + main + ' 条 · 回复 ' + replies + ' 条';
   if (check) {
     summary += ' · ' + (check.status === 'matched' ? '留言 ' + check.expected + ' 条，数量校验通过' :
       check.status === 'mismatched' ? '标题 ' + check.expected + ' 条，解析 ' + check.actual + ' 条，待复核' :

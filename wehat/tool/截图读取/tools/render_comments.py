@@ -12,6 +12,7 @@ import argparse
 import html
 import json
 import os
+import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent            # 截图读取/tools
@@ -19,6 +20,8 @@ TOOL = HERE.parent                                # 截图读取
 WECHAT = TOOL.parents[1]                          # wehat/
 HTML_DIR = WECHAT / 'html' / '金渐成'
 ARTICLE_TPL = HTML_DIR / 'template' / 'article.html'
+sys.path.insert(0, str(WECHAT / 'tool' / 'common'))
+from accounts import resolve_account
 
 AUTHOR_AVATAR = 'assets/author_avatar.jpg'
 DEFAULT_AVATAR = 'assets/default_avatar.svg'
@@ -60,10 +63,10 @@ def build_section(data):
     """只返回留言条目；「留言 N」标题由模板（整篇）或调用方（只留言区）给，避免出现两次。"""
     parts = []
     for it in data['items']:
-        av = it.get('avatar') or DEFAULT_AVATAR
+        av = AUTHOR_AVATAR if it.get('is_author') else (it.get('avatar') or DEFAULT_AVATAR)
         parts.append(block(it, av))
         for r in it['replies']:
-            rav = r.get('avatar') or (AUTHOR_AVATAR if r.get('is_author') else av)
+            rav = AUTHOR_AVATAR if r.get('is_author') else (r.get('avatar') or av)
             parts.append(block(r, rav, indent=True))
     total = len(data['items']) + sum(len(x['replies']) for x in data['items'])
     return '\n'.join(parts), total
@@ -84,12 +87,16 @@ def render(meta, data, out_dir):
     section, total = build_section(data)
     n_main = len(data['items'])
     title = meta.get('title') or '留言区'
+    account = resolve_account(meta, legacy=True)
+    name, author = account.attribution(meta)
 
     # ---------- 整篇：直接套归档模板，归档时原样复制 ----------
     page = fill(ARTICLE_TPL.read_text(encoding='utf-8'), {
         'TITLE': esc(title), 'DATE': esc(meta.get('date')),
+        'ACCOUNT': esc(name), 'AUTHOR': esc(author),
         'BODY': meta.get('body_html') or '', 'URL': esc(meta.get('url')),
         'TOTAL': str(total), 'COMMENTS': section,
+        'COMMENT_STATUS': '（未取得留言）' if data.get('comment_warning') and not total else '',
     })
     page_path = os.path.join(out_dir, 'page.html')
     with open(page_path, 'w', encoding='utf-8') as f:

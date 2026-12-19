@@ -165,7 +165,7 @@ class Editor:
             shutil.rmtree(folder)
             raise
         self.drafts[ident] = draft
-        return {'id': ident, 'meta': {key: meta[key] for key in ('title', 'date', 'body_html')},
+        return {'id': ident, 'meta': {key: meta[key] for key in ('title', 'date', 'body_html', 'author')},
                 'comments': data, 'source': prefix + 'source', 'missing_body': not meta['body_html']}
 
     @staticmethod
@@ -212,7 +212,13 @@ class Editor:
         if payload.get('confirmed') is not True:
             raise EditorError('请先确认归档')
         slug = raw_date + '_' + pipeline.safe_name(title)
-        if any(path.exists() for path in archive.archive_paths(raw_date, title, slug)):
+        try:
+            account = archive.resolve_account(meta)
+        except ValueError as exc:
+            raise EditorError(str(exc), 422) from None
+        if any(path.exists() for path in archive.archive_paths(raw_date, title, slug, account, meta.get("url", ""))):
+            if data.get('comment_error'):
+                raise EditorError('留言获取失败，请重新获取留言后再覆盖已有归档', 422)
             if payload.get('replace') is not True:
                 raise EditorError('已有同日期同标题的归档，是否覆盖？', 409)
 

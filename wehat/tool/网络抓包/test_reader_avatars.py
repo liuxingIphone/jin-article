@@ -9,6 +9,7 @@ from PIL import Image
 
 import fetch_comments
 import generate_archive
+import accounts
 import reader_avatars as avatars
 import web_capture
 import web_editor
@@ -22,8 +23,8 @@ def sample():
                {'logo_url': CDN + 'bad'}, {'logo_url': CDN + 'slow'}, {}]
     data = fetch_comments.normalize_comments(
         [{'logo_url': CDN + 'reader', 'reply_new': {'reply_list': replies}}],
-        '测试', '公众号', URL, '1')
-    data['article']['body_html'] = '<p>测试</p>'
+        '测试', '天玑', URL, '1')
+    data['article'].update(body_html='<p>测试</p>', account='天玑')
     return data
 
 
@@ -55,10 +56,8 @@ class ReaderAvatars(unittest.TestCase):
         self.assertEqual([r['avatar'] for r in row['replies']],
                          [row['avatar'], avatars.AUTHOR] + [avatars.DEFAULT] * 3)
         self.assertNotIn(CDN, json.dumps(draft))
-        html = self.root / 'html'
-        with patch.multiple(web_editor.archive, HTML_DIR=html, MD_DIR=self.root / 'md',
-                            AV_DIR=html / 'assets/avatars'), patch.object(
-                                generate_archive, 'INDEX_OUT', html / 'index.html'):
+        html = self.root / 'html' / '金渐成'
+        with patch.object(accounts, 'WECHAT', self.root):
             saved = editor.save(dict(id=draft['id'], title='测试', date='2026-12-14',
                                      body='<p>测试</p>', comments=['测试'] * 6, confirmed=True))
         path = row['avatar'].replace('undated', '2026-12-14')

@@ -48,6 +48,7 @@ def main():
     ap.add_argument('--shot', required=True, help='留言区完整长截图（手机截屏）')
     ap.add_argument('--out', default='', help='出稿目录，默认 out/<日期_标题>')
     ap.add_argument('--title', default='', help='标题，缺省用链接里的')
+    ap.add_argument('--account', choices=('金渐成', '天机奇谈'), default='', help='公众号（链接无法识别时手动指定）')
     ap.add_argument('--author', default='', help='署名，缺省用链接里的')
     ap.add_argument('--date', default='', help='日期，缺省用链接里的')
     ap.add_argument('--no-archive', action='store_true', help='只出稿，不写进 wehat 归档')
@@ -63,8 +64,16 @@ def main():
     # ---------- 1. 正文：只走链接 ----------
     print('[1/4] 正文')
     meta = pipeline.fetch_meta(a.url, a.title, a.author, a.date)
+    if a.account:
+        detected = meta.get('account')
+        if detected and pipeline.resolve_account(meta) != pipeline.resolve_account({'account': a.account}):
+            sys.exit('指定公众号与原文公众号不一致')
+        meta['account'] = a.account
+        if a.author:
+            meta['real_author'] = a.author
+    account = pipeline.resolve_account(meta, legacy=not a.url)
     slug = '%s_%s' % (meta['date'] or 'undated', pipeline.safe_name(meta['title']))
-    out_dir = os.path.abspath(os.path.expanduser(a.out or str(HERE / 'out' / slug)))
+    out_dir = os.path.abspath(os.path.expanduser(a.out or str(HERE / 'out' / slug if account.sync_doc else HERE / 'out' / account.directory / slug)))
 
     # ---------- 2. 截图 OCR ----------
     print('[2/4] 识别截图文字（分块送 Vision）')

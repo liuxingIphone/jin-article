@@ -307,6 +307,7 @@ def extract_meta(html: str) -> tuple[str, str]:
         r"<title>([^<]+)</title>",
     ], html) or ""
     nick = _first([
+        r"var\s+(?:nickname|nick_name)\s*=\s*htmlDecode\(\s*[\"']([^\"']+)[\"']",
         r"var\s+nick_name\s*=\s*[\"']([^\"']+)[\"']",
         r"nick_name[\"']?\s*[:=]\s*[\"']([^\"']+)[\"']",
         r"var\s+nickname\s*=\s*[\"']([^\"']+)[\"']",
@@ -1060,6 +1061,12 @@ def collect_article(session, url, auth_store, *, limit=100, max_pages=10, allow_
         data["comment_error"] = comment_error
     body_html, article_meta = extract_article_body(html)
     data["article"].update(article_meta)
+    data["article"]["account"] = nick
+    data["article"]["real_author"] = html_lib.unescape(_first([
+        r'var\s+author\s*=\s*htmlDecode\(\s*["\']([^"\']*)["\']',
+        r'var\s+author\s*=\s*["\']([^"\']*)["\']',
+    ], html) or "").strip()
+    data["article"]["biz"] = biz
     data["article"]["body_html"] = body_html
     # 落盘前脱敏：快照/md/html 里的原文链接都不带 key/pass_ticket/uin/exportkey
     public_url = sanitize_url(final_url)
@@ -1119,16 +1126,21 @@ def cmd_fetch(args: argparse.Namespace) -> None:
                     "  注意：微信「复制链接」现在只给短链，不带 key，不能用于免 prepare 抓取。",
                     file=sys.stderr,
                 )
-        reader_avatars.save_avatars(data["comments"], out_dir, "network")
+        if data["article"].get("account") in ("天机奇谈", "天玑奇谈"):
+            article_out = out_dir / "天机奇谈"
+        else:
+            article_out = out_dir
+        article_out.mkdir(parents=True, exist_ok=True)
+        reader_avatars.save_avatars(data["comments"], article_out, "network")
         stem = safe_filename(title or "article")
         md_block = render_markdown(data)
 
         if args.format in ("json", "both", "all"):
-            json_path = out_dir / f"{stem}.json"
+            json_path = article_out / f"{stem}.json"
             json_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
             print(f"  JSON: {json_path}")
         if args.format in ("md", "both", "all"):
-            md_path = out_dir / f"{stem}.md"
+            md_path = article_out / f"{stem}.md"
             md_path.write_text(
                 f"# {title or '微信文章评论'}\n\n- 原文：{public_url}\n- 抓取时间：{data['fetched_at']}\n\n---\n\n{md_block}\n",
                 encoding="utf-8",
@@ -1136,11 +1148,11 @@ def cmd_fetch(args: argparse.Namespace) -> None:
             print(f"  Markdown: {md_path}")
         if args.format in ("html", "all"):
             for asset in (reader_avatars.AUTHOR, reader_avatars.DEFAULT):
-                target = out_dir / asset
+                target = article_out / asset
                 if not target.exists():
                     target.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(Path(__file__).parent / asset, target)
-            html_path = out_dir / f"{stem}.html"
+            html_path = article_out / f"{stem}.html"
             html_path.write_text(render_html(data), encoding="utf-8")
             print(f"  HTML: {html_path}")
         if args.append_to:
