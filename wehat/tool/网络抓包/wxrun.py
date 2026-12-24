@@ -65,7 +65,7 @@ def ensure_auth(timeout: int, allow_prepare: bool) -> bool:
         print("\n✗ 登录态缺失或已过期。", file=sys.stderr)
         print("  请先单独运行一次（这一步会临时改系统代理，不并入本命令）：", file=sys.stderr)
         print(f"    cd {HERE}", file=sys.stderr)
-        print("    source .venv/bin/activate", file=sys.stderr)
+        print("    export PATH=\"$PWD/.venv/bin:$PATH\"", file=sys.stderr)
         print("    python3 fetch_comments.py prepare", file=sys.stderr)
         print("  ⚠️ 运行前先 Command+Q 完全退出微信，prepare 启动后再打开微信点开文章。", file=sys.stderr)
         print("  准备好后重跑本命令即可。", file=sys.stderr)

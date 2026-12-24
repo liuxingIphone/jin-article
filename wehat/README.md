@@ -52,7 +52,7 @@ Markdown 中的图片链接沿用原始文件；网站生成的 WebP 图片、As
 | 原目录 | `/Users/00393998/Desktop/jinjiancheng-articles` |
 | 原仓库 | `https://github.com/bobbyleu/jinjiancheng-articles.git` |
 | 原提交 | `50178be75f01eefef3ae31c2e3d937d7132f865b` |
-| 现目录 | `/Users/00393998/Desktop/jin-article/wehat` |
+| 现目录 | `/Users/00393998/Desktop/git-other/jin-article/wehat` |
 | 现仓库 | `https://github.com/liuxingIphone/jin-article.git` |
 
 更早的初始迁移来源仍为 `tomczhang/tomcatTravel@a3e1ad0`，两段来源都记录在 [`migration-manifest.json`](./migration-manifest.json) 的 `sourceRevision` 与 `provenance` 字段中。清单里的 SHA-256 是初始迁移基线哈希，未因本次目录转移重新计算。

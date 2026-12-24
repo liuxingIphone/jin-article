@@ -17,8 +17,9 @@
 ## 快速开始
 
 ```bash
-cd /Users/00393998/Desktop/jin-article/wehat/tool/网络抓包
-source .venv/bin/activate        # 每开一个新终端先激活（环境已建好，见下方"环境"）
+# 在仓库根目录（jin-article/）下执行；也可以直接双击本目录的「一键抓取.command」
+cd wehat/tool/网络抓包
+export PATH="$PWD/.venv/bin:$PATH"   # 用相对路径启用 venv，不依赖 .venv 内部写死的绝对路径
 
 # 1) 抓一篇：可先尝试微信短链。若无法解析，再使用含 __biz/mid/idx/sn 的公开完整链接
 python3 fetch_comments.py fetch "https://mp.weixin.qq.com/s?__biz=...&mid=...&idx=...&sn=..."
@@ -35,7 +36,7 @@ python3 generate_archive.py comments/<快照>.json <发布日期> "https://mp.we
 # 不想同步加 --no-doc（wxrun.py 也支持该开关）
 ```
 
-> **环境**：本目录自带 `.venv`（用 Homebrew Python 3.13 创建，依赖已装齐）。用前 `source .venv/bin/activate` 激活即可，脚本一律用 `python3` 调用。不要用 `.venv/bin/python3 脚本.py` 的直接形式——脚本靠 PATH 找 `mitmdump`，不激活会找不到。`.venv/` 已 gitignore，换机重建：`/opt/homebrew/bin/python3 -m venv .venv && .venv/bin/pip install -r requirements.txt`。
+> **环境**：本目录自带 `.venv`（用 Homebrew Python 3.13 创建，依赖已装齐）。终端里用 `export PATH="$PWD/.venv/bin:$PATH"` 把本目录的 `.venv/bin` 放进 PATH，之后脚本一律用 `python3` 调用；不要用 `.venv/bin/python3 脚本.py` 的直接形式——脚本靠 PATH 找 `mitmdump`，不进 PATH 会找不到。也**不要用 `source .venv/bin/activate`**：activate 里写死了创建时的绝对路径，项目搬家后会指向旧目录；双击 `一键抓取.command` 则由脚本按自身位置定位 `.venv`，并在搬家后自动修正 pip/mitmdump 等脚本里的旧 shebang。`.venv/` 已 gitignore，换机重建：`/opt/homebrew/bin/python3 -m venv .venv && .venv/bin/pip install -r requirements.txt`。
 >
 > 若不想用 `.venv`，也可改用 WorkBuddy 自带 Python（`~/.workbuddy/binaries/python/.../bin/python3`，依赖也已装好），但路径随应用升级会变。
 

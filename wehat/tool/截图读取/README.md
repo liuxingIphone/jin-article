@@ -26,8 +26,9 @@
 改一处两边都生效，不会出现两套模板、两套落盘逻辑。
 
 ```bash
-cd /Users/00393998/Desktop/jin-article/wehat/tool/网络抓包 && source .venv/bin/activate
-cd /Users/00393998/Desktop/jin-article/wehat/tool/截图读取
+# 在仓库根目录（jin-article/）下执行
+export PATH="$PWD/wehat/tool/网络抓包/.venv/bin:$PATH"
+cd wehat/tool/截图读取
 # 截图 或 PDF，二选一
 ```
 
