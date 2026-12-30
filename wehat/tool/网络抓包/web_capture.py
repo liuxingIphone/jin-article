@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Local browser interface for fetching and reviewing a WeChat article."""
+import venv_bootstrap  # noqa: F401  # 自动切换到同目录 .venv，无需手动激活
+
 import secrets
 import subprocess
 import sys

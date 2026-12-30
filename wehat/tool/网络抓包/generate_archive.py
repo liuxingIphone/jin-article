@@ -22,6 +22,8 @@ __biz/mid/idx/sn 重建为公开链接——短时效凭据绝不会写进 md/ht
 默认从快照 JSON 读正文与评论，文件名 = md/[日期]标题.md 与 html/日期_标题.html，
 并往 index.html 的 ARTICLES 清单追加一条（已存在则不重复）。
 """
+import venv_bootstrap  # noqa: F401  # 自动切换到同目录 .venv，无需手动激活
+
 import shutil
 import json
 import re

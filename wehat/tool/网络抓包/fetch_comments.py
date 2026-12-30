@@ -24,6 +24,8 @@
 
 from __future__ import annotations
 
+import venv_bootstrap  # noqa: F401  # 自动切换到同目录 .venv，无需手动激活
+
 import argparse
 import html as html_lib
 import json

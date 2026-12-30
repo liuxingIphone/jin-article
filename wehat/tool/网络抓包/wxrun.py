@@ -15,6 +15,8 @@ prepare 会临时改系统代理，属于低频高风险操作，不并入日常
   2) fetch 抓正文+评论（短链即可，登录态存在 auth.json）
   3) 从快照读发布日期，生成归档 md + html，并更新 index.html 目录
 """
+import venv_bootstrap  # noqa: F401  # 自动切换到同目录 .venv，无需手动激活
+
 import argparse
 import json
 import re
